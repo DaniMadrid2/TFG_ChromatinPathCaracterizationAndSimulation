@@ -161,7 +161,7 @@ function copyDefaultImportSources(directory) {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
         const source = path.join(directory, entry.name);
         if (entry.isDirectory()) copyDefaultImportSources(source);
-        else if (entry.isFile() && source.endsWith('.ts') && !source.endsWith('.d.ts')) {
+        else if (entry.isFile() && /\.(?:ts|js|mjs|cjs)$/.test(source) && !source.endsWith('.d.ts')) {
             const target = path.join(defaultImportRoot, path.relative(dependenciesRoot, source));
             fs.mkdirSync(path.dirname(target), { recursive: true });
             fs.copyFileSync(source, target);

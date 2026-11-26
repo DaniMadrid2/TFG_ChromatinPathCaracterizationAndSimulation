@@ -20,6 +20,7 @@ const chapters = [
   ['15_texunit_colors', 'TexUnit y colores de la extension'],
   ['16_glsl_filters', 'Sustituciones GLSL con glslFilters'],
   ['17_events_blocks', 'OnKeyPress y bloques globales'],
+  ['18_webgpu_prefabs', 'WebGPU: herramientas, composicion y niveles -1 a 3'],
 ];
 
 async function tutorial({ chapter, cwd = process.cwd(), input = process.stdin, output = process.stdout } = {}) {

@@ -5,6 +5,9 @@ const registrySyntax = require("./generated/registrySyntax.json");
 const { declarationAliases, inlineTagSpans, registryBindings, latestAssignment, staticValuePreview, stripComment } = require("./registryIntelligence");
 const { importedSnippetSymbols, invalidateSnippetImports, invalidateSnippetImportsForSource } = require("./snippetImports");
 const { analyzeToggleLines, choiceAtLine, selectToggleChoice } = require("./generated/toggleLines.cjs");
+const { webgpuCompletions } = require("./webgpuCompletions");
+const { registerEmbeddedWgsl, isWgslPosition, maskEmbeddedWgsl } = require("./embeddedWgsl");
+const { registerPrefabEditor } = require("./prefabEditor");
 
 const internalTextureObjects = registrySyntax.objects
     .filter((entry) => entry.tags.createsInternalTexture)
@@ -311,6 +314,8 @@ function taggedReferences(document) {
 function activate(context) {
     runtimeContext = context;
     console.log("[vs_tssnippets_ext] activate");
+    registerEmbeddedWgsl(context, vscode);
+    registerPrefabEditor(context, vscode, { getProjectRootPath });
     const refreshAllEditors = () => {
         pruneProjectCaches();
         for (const editor of vscode.window.visibleTextEditors) {
@@ -590,6 +595,7 @@ function activate(context) {
         }),
         vscode.languages.registerHoverProvider(SHADERDSL_SELECTOR, {
             provideHover(document, position) {
+                if (isWgslPosition(document, position)) return null;
                 const backupHover = provideDrawBackupHover(document, position);
                 if (backupHover) return backupHover;
                 const registryHover = provideRegistryAndTexUnitHover(document, position);
@@ -614,6 +620,7 @@ function activate(context) {
         }),
         vscode.languages.registerCompletionItemProvider(SNIPPET_SELECTOR, {
             provideCompletionItems(document, position) {
+                if (isWgslPosition(document, position)) return [];
                 const prefix = document.lineAt(position.line).text.slice(0, position.character).match(/[A-Za-z_$][\w$]*$/)?.[0] || "";
                 if (!prefix) return [];
                 const symbols = importedSnippetSymbols(getProjectRootPath(document), document.uri.fsPath, __dirname, vscode.workspace.textDocuments);
@@ -1120,6 +1127,7 @@ function getTexExampleNames() {
 }
 
 async function provideShaderDslCompletions(document, position) {
+    if (isWgslPosition(document, position)) return [];
     const linePrefix = document.lineAt(position.line).text.slice(0, position.character);
     const text = document.getText();
     const registryCompletion = provideRegistryCompletions(text, linePrefix, position);
@@ -1237,7 +1245,8 @@ async function provideShaderDslCompletions(document, position) {
     }
 
     const prefix = linePrefix.match(/[A-Za-z_$][\w$]*$/)?.[0] || "";
-    if (!prefix) return [];
+    const gpuItems = webgpuCompletions(prefix).map(entry => createSnippetCompletion(entry.name, entry.body, entry.detail));
+    if (!prefix) return gpuItems;
     const names = new Set();
     for (const line of text.split(/\r?\n/)) {
         const code = stripComment(line);
@@ -1249,7 +1258,7 @@ async function provideShaderDslCompletions(document, position) {
     const snippetSymbols = importedSnippetSymbols(getProjectRootPath(document), document.uri.fsPath, __dirname, vscode.workspace.textDocuments);
     for (const name of snippetSymbols.keys()) names.add(name);
     const start = new vscode.Position(position.line, position.character - prefix.length);
-    return [...names].filter((name) => name !== prefix && name.toLowerCase().startsWith(prefix.toLowerCase())).map((name) => {
+    const variableItems = [...names].filter((name) => name !== prefix && name.toLowerCase().startsWith(prefix.toLowerCase())).map((name) => {
         const imported = snippetSymbols.get(name);
         const kind = imported?.definition?.kind === "function" ? vscode.CompletionItemKind.Function
             : imported?.definition?.kind === "class" ? vscode.CompletionItemKind.Class : vscode.CompletionItemKind.Variable;
@@ -1258,6 +1267,7 @@ async function provideShaderDslCompletions(document, position) {
         item.detail = imported ? `import from ${require("node:path").basename(imported.source || "snippet")}` : "shader DSL variable";
         return item;
     });
+    return [...variableItems, ...gpuItems];
 }
 
 function provideRegistryCompletions(text, linePrefix, position) {
@@ -3628,7 +3638,7 @@ function refreshEditorDecorations(editor) {
     const rebindSquareRangesByUnit = TEX_UNIT_COLORS.map(() => []);
     const rebindEmptySquareRanges = [];
     const drawBackupPreviewOptions = [];
-    const text = editor.document.getText();
+    const text = maskEmbeddedWgsl(editor.document.getText());
     const tagDefinitions = isShaderDsl ? parseDefineTagBlocks(text) : null;
     const namedBlocks = isShaderDsl ? parseNamedAssignedBlocks(text, editor.document) : new Map();
 

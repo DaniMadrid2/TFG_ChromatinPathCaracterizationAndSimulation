@@ -1,7 +1,7 @@
 {
   "name": "dnti-snippets-and-shader-dsl-ext",
   "displayName": "DNTI TS Snippets and Shader DSL language support",
-  "version": "1.2.2-12",
+  "version": "1.2.2-15",
   "description": "VS Code language mode for .snippet.ts and .shaderdsl.ts files syntax highlighting.",
   "publisher": "danimadrid2",
   "main": "./extension.js",
@@ -13,16 +13,20 @@
   ],
   "activationEvents": [
     "onLanguage:ts-snippet",
-    "onLanguage:parse-text-ts"
+    "onLanguage:parse-text-ts",
+    "onLanguage:wgsl"
   ],
   "scripts": {
-    "build:syntax": "node build-registry-syntax.cjs",
-    "test": "npm run build:syntax && node --test backupHover.test.js extensionHover.test.js registrySyntax.test.js registryIntelligence.test.js snippetImports.test.js toggleLines.test.js",
+    "build:syntax": "node build-registry-syntax.cjs && node build-prefabs.cjs",
+    "test": "npm run build:syntax && node --test backupHover.test.js extensionHover.test.js registrySyntax.test.js registryIntelligence.test.js snippetImports.test.js toggleLines.test.js webgpuCompletions.test.js embeddedWgsl.test.js prefabEditor.test.js hierarchyView.test.js",
     "package": "npm run build:syntax && vsce package --allow-missing-repository",
-    "install-vsix": "code --install-extension .\\dnti-snippets-and-shader-dsl-ext-1.2.2-12.vsix --force"
+    "install-vsix": "code --install-extension .\\dnti-snippets-and-shader-dsl-ext-1.2.2-15.vsix --force"
   },
   "contributes": {
     "commands": [
+      { "command": "vsTSSnippets.prefabBackprop", "title": "Shader DSL: Backprop (Más Detalle)", "enablement": "editorLangId == parse-text-ts && shaderdsl.canBackprop" },
+      { "command": "vsTSSnippets.prefabPostprop", "title": "Shader DSL: Postprop (Más Abstracción)", "enablement": "editorLangId == parse-text-ts && shaderdsl.canPostprop" },
+      { "command": "vsTSSnippets.toggleHierarchyView", "title": "Shader DSL: Toggle Hierarchy Indicators" },
       {
         "command": "vsTSSnippets.setTsSnippetLanguage",
         "title": "Set Language Mode: TS Snippet"
@@ -52,7 +56,24 @@
         "title": "Shader DSL: Extract Repeated Block"
       }
     ],
+    "menus": {
+      "editor/context": [
+        { "command": "vsTSSnippets.prefabBackprop", "when": "editorLangId == parse-text-ts && shaderdsl.canBackprop", "group": "shaderdsl@10" },
+        { "command": "vsTSSnippets.prefabPostprop", "when": "editorLangId == parse-text-ts && shaderdsl.canPostprop", "group": "shaderdsl@11" }
+      ]
+    },
     "languages": [
+      {
+        "id": "wgsl",
+        "aliases": [
+          "WGSL",
+          "WebGPU Shading Language"
+        ],
+        "extensions": [
+          ".wgsl"
+        ],
+        "configuration": "./language-configuration.json"
+      },
       {
         "id": "ts-snippet",
         "aliases": [
@@ -79,6 +100,11 @@
     ],
     "grammars": [
       {
+        "language": "wgsl",
+        "scopeName": "source.wgsl",
+        "path": "./syntaxes/wgsl.tmLanguage.json"
+      },
+      {
         "language": "ts-snippet",
         "scopeName": "source.ts-snippet",
         "path": "./syntaxes/ts-snippet.tmLanguage.json"
@@ -88,16 +114,32 @@
         "scopeName": "source.parse-text-ts",
         "path": "./syntaxes/parse-text-ts.tmLanguage.json"
       }
-    ]
+    ],
+    "configurationDefaults": {
+      "[wgsl]": {
+        "editor.semanticHighlighting.enabled": true
+      },
+      "[parse-text-ts]": {
+        "editor.semanticHighlighting.enabled": true
+      },
+      "[ts-snippet]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    }
   },
-  "keywords": ["DNTI"],
+  "keywords": [
+    "DNTI"
+  ],
   "author": "DaniMadrid2",
   "license": "Unlicense",
   "devDependencies": {
-    "@vscode/vsce": "2.20.0",
-    "typescript": "^6.0.2"
+    "@vscode/vsce": "2.20.0"
   },
   "overrides": {
     "cheerio": "1.0.0"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "6.0.2"
   }
 }

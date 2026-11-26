@@ -324,3 +324,9 @@ drawLines -> [] size [640,480] {
 Si no se indica un numero de vertices, `draw` usa la longitud del ultimo
 atributo configurado en el VAO. Los datos se envian con `WebProgram.VAO.attribute`;
 los atributos enteros usan `vertexAttribIPointer`.
+
+## WGSL y niveles de detalle
+
+`wgsl` admite shaders embebidos con backticks o triples comillas; `file:` puede referirse a ese valor sin leer una ruta. La extensión ofrece Backprop/Postprop en el menú contextual para cambiar **en el mismo shaderdsl.ts** sólo las operaciones de cada cursor/selección. Los niveles son -1 (TypeScript generado) y 0–3 (WGSL completo, cuerpo WGSL, función y prefab breve). Varias selecciones se procesan independientemente y se aplican como una sola edición reversible.
+
+`dnti_shaderdsl tutorial 18` incluye las herramientas `scale`, `map`, `combine`, `render-bars`, y los usos compuestos `normalize` y `signal-viewer`, con ejemplos dependientes. El catálogo se puede ampliar con `dnti.prefabs.json`. Consulta [la documentación de transformaciones](lib/Code/DSL/README.md) para los límites, opciones y conservación de ediciones.

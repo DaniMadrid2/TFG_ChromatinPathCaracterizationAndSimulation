@@ -5,7 +5,7 @@
       "tags": {},
       "definition": {
         "file": "WebGL/parser/registryModules/capsules.ts",
-        "line": 850,
+        "line": 702,
         "character": 12
       },
       "className": "Axis3DGroup",
@@ -23,7 +23,7 @@
           "parameterTypes": [],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1222,
+            "line": 1074,
             "character": 4
           },
           "choices": []
@@ -38,7 +38,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1261,
+            "line": 1113,
             "character": 4
           },
           "choices": [
@@ -59,7 +59,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1290,
+            "line": 1142,
             "character": 4
           },
           "choices": [
@@ -80,7 +80,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1299,
+            "line": 1151,
             "character": 4
           },
           "choices": [
@@ -98,7 +98,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1311,
+            "line": 1163,
             "character": 4
           },
           "choices": [
@@ -115,7 +115,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1325,
+            "line": 1177,
             "character": 4
           },
           "choices": [
@@ -132,7 +132,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1333,
+            "line": 1185,
             "character": 4
           },
           "choices": [
@@ -145,7 +145,7 @@
           "parameterTypes": [],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1338,
+            "line": 1190,
             "character": 4
           },
           "choices": []
@@ -156,7 +156,7 @@
           "parameterTypes": [],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1347,
+            "line": 1199,
             "character": 10
           },
           "choices": []
@@ -167,7 +167,7 @@
           "parameterTypes": [],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1356,
+            "line": 1208,
             "character": 4
           },
           "choices": []
@@ -558,7 +558,7 @@
       },
       "definition": {
         "file": "WebGL/parser/registryModules/capsules.ts",
-        "line": 832,
+        "line": 684,
         "character": 12
       },
       "className": "DynamicSolidMeshRenderingProgram",
@@ -578,7 +578,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 23,
+            "line": 24,
             "character": 19
           },
           "choices": [
@@ -1537,7 +1537,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 431,
+            "line": 338,
             "character": 13
           },
           "choices": [
@@ -1559,7 +1559,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 146,
+            "line": 147,
             "character": 4
           },
           "choices": [
@@ -1580,7 +1580,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 518,
+            "line": 405,
             "character": 13
           },
           "choices": [
@@ -1600,7 +1600,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 525,
+            "line": 412,
             "character": 13
           },
           "choices": [
@@ -1618,7 +1618,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 166,
+            "line": 167,
             "character": 4
           },
           "choices": [
@@ -1635,7 +1635,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 170,
+            "line": 171,
             "character": 4
           },
           "choices": [
@@ -1652,7 +1652,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 175,
+            "line": 176,
             "character": 4
           },
           "choices": [
@@ -1669,7 +1669,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 197,
+            "line": 198,
             "character": 4
           },
           "choices": [
@@ -1682,7 +1682,7 @@
           "parameterTypes": [],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 665,
+            "line": 494,
             "character": 13
           },
           "choices": []
@@ -1705,7 +1705,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 673,
+            "line": 499,
             "character": 13
           },
           "choices": [
@@ -1730,7 +1730,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 227,
+            "line": 228,
             "character": 4
           },
           "choices": [
@@ -1755,7 +1755,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 236,
+            "line": 237,
             "character": 4
           },
           "choices": [
@@ -1775,7 +1775,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 436,
+            "line": 344,
             "character": 4
           },
           "choices": [
@@ -1792,7 +1792,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 449,
+            "line": 350,
             "character": 4
           },
           "choices": [
@@ -1809,7 +1809,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 459,
+            "line": 356,
             "character": 4
           },
           "choices": [
@@ -1826,7 +1826,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 469,
+            "line": 362,
             "character": 4
           },
           "choices": [
@@ -1843,7 +1843,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 480,
+            "line": 368,
             "character": 4
           },
           "choices": [
@@ -1862,7 +1862,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 500,
+            "line": 382,
             "character": 4
           },
           "choices": [
@@ -1880,7 +1880,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 510,
+            "line": 389,
             "character": 4
           },
           "choices": [
@@ -1897,7 +1897,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 533,
+            "line": 419,
             "character": 4
           },
           "choices": [
@@ -1914,7 +1914,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 541,
+            "line": 430,
             "character": 4
           },
           "choices": [
@@ -1948,7 +1948,7 @@
       "tags": {},
       "definition": {
         "file": "WebGL/parser/registryModules/capsules.ts",
-        "line": 839,
+        "line": 691,
         "character": 12
       },
       "className": "MeshFillerProgram",
@@ -1966,7 +1966,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1394,
+            "line": 1246,
             "character": 19
           },
           "choices": [
@@ -2923,7 +2923,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1381,
+            "line": 1233,
             "character": 10
           },
           "choices": [
@@ -2936,7 +2936,7 @@
           "parameterTypes": [],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1412,
+            "line": 1264,
             "character": 4
           },
           "choices": []
@@ -2953,7 +2953,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1431,
+            "line": 1283,
             "character": 4
           },
           "choices": [
@@ -2967,7 +2967,7 @@
           "parameterTypes": [],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 1590,
+            "line": 1442,
             "character": 4
           },
           "choices": []
@@ -3000,7 +3000,7 @@
       },
       "definition": {
         "file": "WebGL/parser/registryModules/capsules.ts",
-        "line": 816,
+        "line": 668,
         "character": 12
       },
       "className": "MeshRenderingProgram",
@@ -3020,7 +3020,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 23,
+            "line": 24,
             "character": 19
           },
           "choices": [
@@ -3979,7 +3979,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 136,
+            "line": 137,
             "character": 4
           },
           "choices": [
@@ -4001,7 +4001,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 146,
+            "line": 147,
             "character": 4
           },
           "choices": [
@@ -4022,7 +4022,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 151,
+            "line": 152,
             "character": 4
           },
           "choices": [
@@ -4042,7 +4042,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 161,
+            "line": 162,
             "character": 4
           },
           "choices": [
@@ -4060,7 +4060,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 166,
+            "line": 167,
             "character": 4
           },
           "choices": [
@@ -4077,7 +4077,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 170,
+            "line": 171,
             "character": 4
           },
           "choices": [
@@ -4094,7 +4094,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 175,
+            "line": 176,
             "character": 4
           },
           "choices": [
@@ -4111,7 +4111,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 197,
+            "line": 198,
             "character": 4
           },
           "choices": [
@@ -4124,7 +4124,7 @@
           "parameterTypes": [],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 202,
+            "line": 203,
             "character": 4
           },
           "choices": []
@@ -4149,7 +4149,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 213,
+            "line": 214,
             "character": 4
           },
           "choices": [
@@ -4183,7 +4183,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 227,
+            "line": 228,
             "character": 4
           },
           "choices": [
@@ -4208,7 +4208,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 236,
+            "line": 237,
             "character": 4
           },
           "choices": [
@@ -4258,7 +4258,7 @@
       },
       "definition": {
         "file": "WebGL/parser/registryModules/capsules.ts",
-        "line": 824,
+        "line": 676,
         "character": 12
       },
       "className": "SolidMeshRenderingProgram",
@@ -4278,7 +4278,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 23,
+            "line": 24,
             "character": 19
           },
           "choices": [
@@ -5237,7 +5237,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 271,
+            "line": 272,
             "character": 13
           },
           "choices": [
@@ -5259,7 +5259,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 146,
+            "line": 147,
             "character": 4
           },
           "choices": [
@@ -5280,7 +5280,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 151,
+            "line": 152,
             "character": 4
           },
           "choices": [
@@ -5300,7 +5300,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 161,
+            "line": 162,
             "character": 4
           },
           "choices": [
@@ -5318,7 +5318,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 166,
+            "line": 167,
             "character": 4
           },
           "choices": [
@@ -5335,7 +5335,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 170,
+            "line": 171,
             "character": 4
           },
           "choices": [
@@ -5352,7 +5352,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 175,
+            "line": 176,
             "character": 4
           },
           "choices": [
@@ -5369,7 +5369,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 197,
+            "line": 198,
             "character": 4
           },
           "choices": [
@@ -5382,7 +5382,7 @@
           "parameterTypes": [],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 202,
+            "line": 203,
             "character": 4
           },
           "choices": []
@@ -5407,7 +5407,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 277,
+            "line": 278,
             "character": 13
           },
           "choices": [
@@ -5433,7 +5433,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 227,
+            "line": 228,
             "character": 4
           },
           "choices": [
@@ -5458,7 +5458,7 @@
           ],
           "definition": {
             "file": "WebGL/parser/registryModules/capsules.ts",
-            "line": 236,
+            "line": 237,
             "character": 4
           },
           "choices": [
@@ -5506,7 +5506,7 @@
       "tags": {},
       "definition": {
         "file": "WebGL/parser/registryModules/capsules.ts",
-        "line": 860,
+        "line": 712,
         "character": 12
       }
     },
@@ -5551,7 +5551,7 @@
       "tags": {},
       "definition": {
         "file": "WebGL/parser/registryModules/capsules.ts",
-        "line": 873,
+        "line": 725,
         "character": 12
       }
     },

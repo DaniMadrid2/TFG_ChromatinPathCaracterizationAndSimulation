@@ -84,6 +84,7 @@ async function loadParser(cwd) {
     stdin: { contents: await registryEntry(parserFile, registryRoot), resolveDir: registryRoot,
       sourcefile: path.join(registryRoot, 'registry-entry.ts'), loader: 'ts' },
     bundle: true, write: false, platform: 'node',
+    external: ['typescript'],
     format: 'cjs', target: 'node20', plugins: [sourceResolver(cwd, localParser, localMan)],
   });
   const mod = new Module(parserFile, module);
@@ -143,12 +144,12 @@ function directive(line) {
   return { pattern: new RegExp(match[1], match[2]), replacement };
 }
 
-async function resolveDsl(file, inherited = [], ancestors = new Set(), normalizeToggles = (source) => source) {
+async function resolveDsl(file, inherited = [], ancestors = new Set(), normalizeToggles = (source) => source, readSource = file => fs.readFile(file, 'utf8')) {
   const absolute = path.resolve(file);
   if (ancestors.has(absolute)) throw new Error(`Circular Shader DSL import: ${absolute}`);
   const nextAncestors = new Set(ancestors);
   nextAncestors.add(absolute);
-  const source = normalizeToggles((await fs.readFile(absolute, 'utf8')).replace(/^\uFEFF/, ''));
+  const source = normalizeToggles((await readSource(absolute)).replace(/^\uFEFF/, ''));
   const lines = source.split(/\r?\n/);
   const active = [...inherited, ...lines.map(directive).filter(Boolean)];
   const output = [];
@@ -157,7 +158,7 @@ async function resolveDsl(file, inherited = [], ancestors = new Set(), normalize
     const imported = line.match(/^\s*import\s*<([A-Za-z_][\w-]*)>\s+from\s+(.+?)\s*$/);
     if (imported && /\.shaderdsl\.ts["']?$/.test(imported[2])) {
       const target = imported[2].trim().replace(/^["']|["']$/g, '');
-      const importedSource = await resolveDsl(path.resolve(path.dirname(absolute), target), active, nextAncestors, normalizeToggles);
+      const importedSource = await resolveDsl(path.resolve(path.dirname(absolute), target), active, nextAncestors, normalizeToggles, readSource);
       output.push(importedSource.split(/\r?\n/).filter((importedLine) =>
         !/^\s*<(?:Pre\/?|Pos\/?)>\s*$/.test(importedLine)).join('\n'));
       continue;
@@ -221,12 +222,15 @@ function applySnippets(source, snippets, config = {}, id = '') {
   const automatic = snippets.filter((item) => item.directory !== 'shared' && !item.name.startsWith('00_'));
   const template = snippets.find((item) => item.name === '00_pre_imports_and_async_func_wrapper.snippet.ts');
   const commonImports = snippets.find((item) => item.name === 'commonImports.snippet.ts');
+  const code = codeView(source);
+  const computeOnly = /import\s*\{\s*(?:ComputeRuntime|HtmlUI)\s*\}/.test(code) && !/\bWebGLMan\.program\s*\(|\blastUsedProgram\.(?:use|draw)|\bnew\s+(?:MeshRenderingProgram|SolidMeshRenderingProgram|DynamicSolidMeshRenderingProgram)\s*\(/.test(code);
   const automaticCode = automatic.map((item) => item.content).join('\n');
   const hasBodyMarker = !!template && /__SNIPPET_BODY(?:_C[23])?__/.test(template.content);
   const bootstrap = template
     ? template.content
       .replace(/__SHADERDSL_ID__/g, id.toLowerCase())
       .replace(/__SNIPPET_BODY(?:_C[23])?__/g, automaticCode)
+    : computeOnly ? '(async () => {'
     : '(async () => {\nconst canvas = document.getElementById("shaderdsl-canvas");\nif (!canvas) throw new Error("Missing #shaderdsl-canvas");\nconst gl = canvas.getContext("webgl2");\nif (!gl) throw new Error("WebGL2 is required");\nconst ctx = gl;\nconst webglMan = new WebGLMan(gl);';
   if (!source.includes('//<Pre>') || !source.includes('//</Pre>')) {
     throw new Error('Parser output has no //<Pre> anchor');
@@ -245,7 +249,7 @@ function applySnippets(source, snippets, config = {}, id = '') {
     else if (at.startsWith('after:')) source = insertAtMarker(source, at.slice(6), snippet, true);
     else throw new Error(`Unknown snippet position: ${at}`);
   }
-  if (!template) {
+  if (!template && !computeOnly) {
     const imports = ['WebGLMan', 'TexExamples'].filter((name) =>
       !new RegExp(`import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*["'][^"']*webglMan\\.(?:js|ts)["']`).test(source));
     if (imports.length) source = `import { ${imports.join(', ')} } from "/Code/WebGL/webglMan.js";\n${source}`;
@@ -253,8 +257,8 @@ function applySnippets(source, snippets, config = {}, id = '') {
   const helpers = ['__mountGlobalBlocks', '__prepareMathFunction'].filter((name) =>
     source.includes(name) && !new RegExp(`import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`).test(source));
   if (helpers.length) source = `import { ${helpers.join(', ')} } from "/Code/opengl/opengl.js";\n${source}`;
-  source = source.replace(/from\s*(["'])[^"']*webglCapsules\.js\1/g,
-    'from "/Code/WebGL/parser/registryModules/capsules.js"');
+  source = rewriteCode(source, [[/from\s*(["'])[^"']*webglCapsules\.js\1/g,
+    'from "/Code/WebGL/parser/registryModules/capsules.js"']]);
   const capsuleClasses = ['SolidMeshRenderingProgram', 'DynamicSolidMeshRenderingProgram'];
   const missingCapsuleImports = capsuleClasses.filter((name) => source.includes(`new ${name}(`) &&
     !new RegExp(`import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`).test(source));
@@ -268,8 +272,47 @@ function applySnippets(source, snippets, config = {}, id = '') {
       source = `import { ${missingCapsuleImports.join(', ')} } from "${modulePath}";\n${source}`;
     }
   }
-  source = source.replace(/if\(!WebGLMan\.stWebGLMan\.gl\)\s*WebGLMan\.setGL\(gl\);\s*/g, '');
-  source = source.replace(/WebGLMan\.program\(/g, 'webglMan.program(');
+  source = rewriteCode(source, [
+    [/if\(!WebGLMan\.stWebGLMan\.gl\)\s*WebGLMan\.setGL\(gl\);\s*/g, ''],
+    [/WebGLMan\.program\(/g, 'webglMan.program('],
+  ]);
+  return source;
+}
+
+// AST ranges also protect nested JS templates, whose interpolation expressions remain code.
+function literalRanges(source) {
+  const ts = require('typescript');
+  const tree = ts.createSourceFile('generated.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const literals = [];
+  function visit(node) {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isRegularExpressionLiteral(node)
+        || [ts.SyntaxKind.TemplateHead, ts.SyntaxKind.TemplateMiddle, ts.SyntaxKind.TemplateTail].includes(node.kind)) {
+      literals.push([node.getStart(tree), node.end]);
+    } else ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  return literals.sort((a, b) => a[0] - b[0]);
+}
+
+function codeView(source) {
+  const characters = source.split('');
+  for (const [start, end] of literalRanges(source)) {
+    for (let index = start; index < end; index++) if (characters[index] !== '\n') characters[index] = ' ';
+  }
+  return characters.join('');
+}
+
+// Runtime compatibility rewrites must not alter shaders or other string data.
+function rewriteCode(source, rules) {
+  const literals = literalRanges(source);
+  const edits = [];
+  for (const [pattern, replacement] of rules) {
+    for (const match of source.matchAll(pattern)) {
+      const start = match.index;
+      if (!literals.some(([from, to]) => start >= from && start < to)) edits.push({ start, end: start + match[0].length, text: replacement });
+    }
+  }
+  for (const edit of edits.sort((a, b) => b.start - a.start)) source = source.slice(0, edit.start) + edit.text + source.slice(edit.end);
   return source;
 }
 
@@ -280,6 +323,9 @@ async function parseFiles(files, options = {}) {
   const configPath = path.join(cwd, 'shaderdsl.config.json');
   const config = await exists(configPath) ? JSON.parse(await fs.readFile(configPath, 'utf8')) : {};
   const projectModules = await loadProjectModules(cwd, DetailedParser);
+  const prefabConfigPath = path.join(cwd, 'dnti.prefabs.json');
+  const prefabConfig = await exists(prefabConfigPath) ? JSON.parse(await fs.readFile(prefabConfigPath, 'utf8')) : { families: [] };
+  if (!Array.isArray(prefabConfig.families)) throw new Error('dnti.prefabs.json requires a families array');
   const outputs = [];
   for (const input of files) {
     const absolute = path.resolve(cwd, input);
@@ -294,7 +340,7 @@ async function parseFiles(files, options = {}) {
     const jsFile = path.join(outDir, basename + '.js');
     await fs.mkdir(outDir, { recursive: true });
     await DetailedParser.parse(source, null, {}, tsFile, undefined, fileName.replace(dslSuffix, ''), false,
-      config.runtimeFeatures || {}, [...(config.registryModules || []), ...projectModules.forced], projectModules.external);
+      config.runtimeFeatures || {}, [...(config.registryModules || []), ...projectModules.forced], projectModules.external, { prefabs: prefabConfig.families });
     const snippets = await readSnippets(cwd, id);
     const explicit = [];
     for (const item of config.snippets || []) {
@@ -308,7 +354,16 @@ async function parseFiles(files, options = {}) {
       outfile: jsFile, bundle: true, platform: 'browser', format: 'esm', target: 'es2022',
       plugins: [sourceResolver(cwd, localParser, localMan)],
     });
-    outputs.push({ input: absolute, tsFile, jsFile });
+    const html = typeof DetailedParser.htmlDocument === 'function' ? DetailedParser.htmlDocument(source, prefabConfig.families) : {};
+    let htmlFile;
+    if (html.template) {
+      htmlFile = await require('./lib/html.js').generateHTML({
+        template: path.resolve(path.dirname(absolute), html.template),
+        destination: path.join(outDir, 'web', `${id}.html`), script: jsFile, controls: html.controls,
+      });
+      console.log(`[dnti_shaderdsl] ${htmlFile}`);
+    }
+    outputs.push({ input: absolute, tsFile, jsFile, ...(htmlFile ? { htmlFile } : {}) });
     console.log(`[dnti_shaderdsl] ${jsFile}`);
   }
   return outputs;

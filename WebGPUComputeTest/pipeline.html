@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebGPU - Buffers compartidos</title>
+<style>
+  body { margin: 0; background: #f5f7fa; color: #263446; font: 16px system-ui; }
+  main { max-width: 760px; margin: 40px auto; padding: 0 24px; }
+  h1 { font-size: 24px; }
+  canvas { display: block; width: 100%; max-width: 640px; height: auto; aspect-ratio: 8 / 3; }
+  pre { background: #fff; border-left: 3px solid #23758a; padding: 20px; overflow: auto; font-size: 15px; }
+  label { display: block; margin: 20px 0; }
+  label { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: center; gap: 8px; }
+  input, select { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 6px; }
+  input[type="range"] { width: 100%; }
+  input[type="number"] { width: 80px; }
+  #pipeline-error { color: #a51f36; }
+</style>
+<main>
+  <h1>WebGPU - Buffers compartidos</h1>
+  <canvas id="gpu-output" width="640" height="240"></canvas>
+  <label>Factor <Slider id="factor"></Slider></label>
+  <label>Escala <NumberSelect id="maximum"></NumberSelect></label>
+  <label>Modo <Select id="mode"></Select></label>
+  <label>Automático <Checkbox id="automatic"></Checkbox></label>
+  <Button id="run">Actualizar</Button>
+  <pre id="pipeline-results">Calculando...</pre>
+  <p id="pipeline-error" role="alert" data-dnti-errors></p>
+</main>
+</html>

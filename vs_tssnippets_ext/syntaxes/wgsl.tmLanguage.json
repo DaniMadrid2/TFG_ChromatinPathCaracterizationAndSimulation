@@ -1,0 +1,26 @@
+{
+  "name": "WGSL",
+  "scopeName": "source.wgsl",
+  "patterns": [
+    { "include": "#comments" },
+    { "name": "storage.type.wgsl", "match": "\\b(?:bool|[iuf]32|f16|vec[234][fiuh]?|mat[234]x[234][fh]?|array|atomic|ptr|sampler(?:_comparison)?|texture_(?:1d|2d(?:_array)?|3d|cube(?:_array)?|multisampled_2d|depth_(?:2d(?:_array)?|cube(?:_array)?|multisampled_2d)|storage_(?:1d|2d(?:_array)?|3d)|external))\\b" },
+    { "name": "storage.modifier.attribute.wgsl", "match": "@[A-Za-z_][A-Za-z_0-9]*" },
+    { "name": "keyword.control.wgsl", "match": "\\b(?:alias|break|case|const|const_assert|continue|continuing|default|diagnostic|discard|else|enable|fn|for|if|let|loop|override|requires|return|struct|switch|var|while)\\b" },
+    { "name": "storage.modifier.wgsl", "match": "\\b(?:function|private|workgroup|uniform|storage|read|write|read_write)\\b" },
+    { "name": "constant.language.wgsl", "match": "\\b(?:true|false)\\b" },
+    { "name": "constant.numeric.wgsl", "match": "(?<![\\w.])(?:0[xX][0-9a-fA-F]+(?:\\.[0-9a-fA-F]*)?(?:[pP][+-]?[0-9]+)?[fh]?|(?:[0-9]+\\.[0-9]*|\\.[0-9]+|[0-9]+)(?:[eE][+-]?[0-9]+)?[fiuh]?)(?!\\w)" },
+    { "name": "support.function.wgsl", "match": "\\b(?:arrayLength|select|abs|acos|acosh|all|any|asin|asinh|atan|atanh|atan2|ceil|clamp|cos|cosh|cross|degrees|determinant|distance|dot|exp|exp2|faceForward|floor|fma|fract|frexp|inverseSqrt|ldexp|length|log|log2|max|min|mix|modf|normalize|pow|radians|reflect|refract|round|saturate|sign|sin|sinh|smoothstep|sqrt|step|tan|tanh|transpose|trunc|bitcast|countLeadingZeros|countOneBits|countTrailingZeros|extractBits|insertBits|reverseBits|firstLeadingBit|firstTrailingBit|quantizeToF16|(?:workgroup|storage|texture)Barrier|atomic(?:Add|Sub|Max|Min|And|Or|Xor|Exchange|CompareExchangeWeak|Load|Store)|texture(?:Load|Store|Sample|SampleLevel|SampleBias|SampleGrad|SampleCompare|SampleCompareLevel|SampleBaseClampToEdge|Dimensions|NumLayers|NumLevels|NumSamples|Gather|GatherCompare)|(?:dpdx|dpdy|fwidth)(?:Fine|Coarse)?|(?:pack|unpack)(?:4x8snorm|4x8unorm|2x16snorm|2x16unorm|2x16float))\\b" },
+    { "name": "entity.name.function.wgsl", "match": "\\b([A-Za-z_][A-Za-z_0-9]*)\\s*(?=\\()" },
+    { "name": "keyword.operator.wgsl", "match": "[-+*/%=!<>~&|^]+" },
+    { "name": "punctuation.section.wgsl", "match": "[{}()\\[\\];,:.]" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.wgsl", "begin": "//", "end": "$" },
+        { "include": "#block-comment" }
+      ]
+    },
+    "block-comment": { "name": "comment.block.wgsl", "begin": "/\\*", "end": "\\*/", "patterns": [{ "include": "#block-comment" }] }
+  }
+}

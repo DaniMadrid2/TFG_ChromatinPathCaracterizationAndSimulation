@@ -156,3 +156,17 @@ stores one throttled JSON snapshot per tag in `backups/<scope>/.dnti-tags/`.
 Before the block runs, the editor shows `sin ejecutar`. Hover over the name to
 see the observed value, its scope, the last static assignment, and nearby
 backup lines. A snapshot is the last observed value, not a live debugger state.
+
+## Backprop/Postprop y WGSL embebido
+
+El modo visual se activa en la paleta con `Shader DSL: Toggle Hierarchy Indicators` o con el botón `Jerarquía: sí/no` de la barra de estado. Muestra `(backprop)` y/o `(postprop)` únicamente para direcciones disponibles, al final de la unidad DSL y con el estilo discreto de las pistas del editor. Si varias unidades terminan en una línea, aparece sólo la última; su hover resalta todas sin abrir una vista previa de código. Se limpia el resaltado al mover el cursor o cambiar de documento. No se ofrecen transformaciones dentro de WGSL, en sus declaraciones ni en TypeScript ordinario.
+
+Postprop reconoce también bloques `compute` numéricos sin metadatos: escalado afín y mapas matemáticos compatibles. No reemplaza bloques con opciones no representables, comentarios interiores o referencias posteriores al programa que desaparecería al resumirlo.
+
+En el menú contextual de Shader DSL, **Backprop** muestra más detalle y **Postprop** recupera una representación superior. Se modifica sólo el código señalado por cada cursor o selección, dentro del mismo `.shaderdsl.ts`, sin abrir ni modificar el generated. Varias unidades se transforman independientemente y se deshacen con un Undo. Un prefab compuesto puede seleccionarse entero para conservar sus fases como una sola unidad.
+
+Los prefabs soportan niveles 0–3; el nivel universal **-1** muestra TypeScript real generado por el parser para cualquier operación DSL ejecutable. Las instrucciones sólo de compilación no tienen expansión ejecutable. Los comentarios plegables guardan la procedencia para volver de nivel después de guardar/cerrar el archivo. Si una edición no puede recuperarse sin perder información, se conserva y se avisa. El compilador se carga sólo al ejecutar el comando, en un proceso separado, y requiere un workspace de confianza.
+
+El WGSL embebido con `wgsl` y backticks/triples comillas, o directamente en `file:`, tiene fondo más oscuro, tokens WGSL, completado y ayudas de bindings/workgroups. Las comprobaciones locales son léxicas/estructurales; la validación GPU definitiva sigue haciéndola WebGPU.
+
+Ejemplos ejecutables: `dnti_shaderdsl tutorial 18`. Documentación completa incluida en `generated/importSources/Code/DSL/README.md`.

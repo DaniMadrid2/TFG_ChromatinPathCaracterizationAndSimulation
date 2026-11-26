@@ -4,6 +4,16 @@ import { detectUse as detectRuntimeLetUse } from "../runtime/RuntimeLetSource.js
 import { detectUse as detectShaderFiltersUse } from "../runtime/ShaderFilterSet.js";
 import type { RuntimeFeature, RuntimeFeatureRegistration } from "./runtimeFeature.js";
 import { analyzeToggleLines } from "./toggleLines.js";
+import { ComputeBlock } from "./ComputeBlock.js";
+import { MathProgramBlock } from "./MathProgramBlock.js";
+import { HtmlBlock } from "./HtmlBlock.js";
+import { InlineWgsl } from "../../DSL/InlineWgsl.js";
+import { PrefabEngine, PrefabDefinition } from "../../DSL/prefabs/PrefabEngine.js";
+import { VerbatimTypeScript } from "../../DSL/VerbatimTypeScript.js";
+import { SourceProjection } from "../../DSL/SourceProjection.js";
+import { detectUse as detectHtmlUse } from "../../HTML/HtmlControls.js";
+import { ComputeFunctionCompiler } from "../../WebGPU/ComputeFunctionCompiler.js";
+import { detectUse as detectComputeUse } from "../../WebGPU/ComputeRuntime.js";
 import {Camera2D, createCanvas, createLayer, GameObject, ImgLoader, ModernCtx, Scene,MouseManager, ListenerManager, openFullscreen, keypress, mousepos, mouseclick, KeyManager, W, H, MCTX} from "../../Game/Game.js";
 import { Matrix2D, MatrixStack2D, Vector2D, Vector3D } from "../../Matrix/Matrix.js";
 import {loadShaders, loadShadersFromString, __prepareMathFunction, __mountGlobalBlocks} 
@@ -93,6 +103,8 @@ export class DetailedParser {
         { id: "backup", detectUse: detectBackupUse, load: async () => (await import("../runtime/BackupRuntime.js")).runtimeFeature },
         { id: "runtimeLet", detectUse: detectRuntimeLetUse, load: async () => (await import("../runtime/RuntimeLetSource.js")).runtimeFeature },
         { id: "shaderFilters", detectUse: detectShaderFiltersUse, load: async () => (await import("../runtime/ShaderFilterSet.js")).runtimeFeature },
+        { id: "compute", detectUse: detectComputeUse, load: async () => (await import("../../WebGPU/ComputeRuntime.js")).runtimeFeature },
+        { id: "html", detectUse: detectHtmlUse, load: async () => (await import("../../HTML/HtmlControls.js")).runtimeFeature },
     ];
     static DRAW_BLOCK_MODES: Record<string, string> = {
         drawPoints: "POINTS",
@@ -463,6 +475,8 @@ export class DetailedParser {
         for (let i = 0; i < line.length - 1; i++) {
             const ch = line[i];
             const next = line[i + 1];
+
+            if ((inSingle || inDouble) && ch === "\\") { i++; continue; }
 
             if (ch === "'" && !inDouble) inSingle = !inSingle;
             if (ch === '"' && !inSingle) inDouble = !inDouble;
@@ -1657,6 +1671,56 @@ export class DetailedParser {
         }
     }
 
+    /** Compile a numeric TS function in Node, returning WGSL and its lexical capture list. */
+    static compileComputeFunction(callback: string | Function) {
+        const req = typeof require === "function" ? require : DetailedParser.getNodeRequire();
+        if (!req) throw new Error("Compute function translation requires the Node.js parser");
+        return new ComputeFunctionCompiler(req("typescript")).compile(callback);
+    }
+
+    /** Describe the HTML template and native control replacements for package generation. */
+    static htmlDocument(source: string, prefabs: PrefabDefinition[] = []) {
+        const req = typeof require === "function" ? require : DetailedParser.getNodeRequire();
+        if (!req) throw new Error("HTML document generation requires the Node.js parser");
+        const ts = req("typescript");
+        const visible = DetailedParser.verbatimSource(source);
+        const original = SourceProjection.originalView(visible);
+        const expanded = /\bprefab\b/.test(original) ? DetailedParser.prefabEngine(prefabs).expand(original) : original;
+        const document = HtmlBlock.document(InlineWgsl.normalize(expanded), ts);
+        for (const region of VerbatimTypeScript.regions(visible, ts)) {
+            for (const control of VerbatimTypeScript.inspect(region.code, ts).controls) {
+                const parsed = HtmlBlock.control(`${control.name} = ${control.kind} ${JSON.stringify(control.id)} ${["Slider", "NumberSelect"].includes(control.kind) ? "0:100" : control.kind === "Select" ? '[]' : ""}`, ts);
+                if (!parsed) continue;
+                const old = document.controls.findIndex(item => item?.name === control.name);
+                if (old >= 0) document.controls[old] = parsed;
+                else document.controls.push(parsed);
+            }
+        }
+        return document;
+    }
+
+    static supportsVerbatimTypeScript = true;
+
+    /** Decode protected blocks without substituting their saved higher-level source. */
+    private static verbatimSource(source: string): string {
+        return source.split("\n").map(line => {
+            const code = VerbatimTypeScript.decodeLine(line);
+            return code === undefined ? line : `typescript {\n${code}\n}`;
+        }).join("\n");
+    }
+
+    /** Restore source only for dependencies/metadata; execution always uses the visible raw TypeScript. */
+    private static dependencySource(source: string): string {
+        return SourceProjection.originalView(DetailedParser.verbatimSource(source));
+    }
+
+    /** Provide the same prefab catalogue to package consumers and the editor. */
+    static prefabEngine(definitions: PrefabDefinition[] = []) {
+        const req = typeof require === "function" ? require : DetailedParser.getNodeRequire();
+        if (!req) throw new Error("Prefab expansion requires the Node.js parser");
+        return new PrefabEngine(req("typescript"), definitions);
+    }
+
     static async readFileSafe(filePath: string): Promise<string | null> {
         try {
             const req = DetailedParser.getNodeRequire();
@@ -1687,7 +1751,12 @@ export class DetailedParser {
     }
 
     static normalizeToggleLines(source: string): string {
-        return analyzeToggleLines(source).output;
+        if (/\btypescript\s*\{/.test(source)) {
+            const req = typeof require === "function" ? require : DetailedParser.getNodeRequire();
+            if (!req) throw new Error("Verbatim TypeScript requires the Node.js parser");
+            source = VerbatimTypeScript.protect(source, req("typescript"));
+        }
+        return analyzeToggleLines(InlineWgsl.normalize(source)).output;
     }
 
     static async resolveParseTextImports(source: string, baseDir?: string, seen = new Set<string>()): Promise<string> {
@@ -2273,13 +2342,17 @@ export class DetailedParser {
         preserveGeneratedSections = true,
         runtimeFeatureFlags: Record<string, boolean> = {},
         registryModules: string[] = [],
-        externalRegistryModules: RegistryDefinition[] = []
+        externalRegistryModules: RegistryDefinition[] = [],
+        compileOptions: { prefabs?: PrefabDefinition[]; emitOnly?: boolean } = {}
     ): Promise<string> {
         const req = DetailedParser.getNodeRequire();
         const pathMod = req ? req("path") : await import("node:path");
         const parseBaseDir = outPath ? pathMod.dirname(outPath) : undefined;
         str = await DetailedParser.resolveParseTextImports(str, parseBaseDir);
-        DetailedParser.activateRegistries(str, registryModules, externalRegistryModules);
+        if (/\bprefab\b/.test(str)) str = InlineWgsl.normalize(DetailedParser.prefabEngine(compileOptions.prefabs).expand(str));
+        const dependencySource = DetailedParser.dependencySource(str);
+        const visibleSource = DetailedParser.verbatimSource(str);
+        DetailedParser.activateRegistries(dependencySource + "\n" + visibleSource, registryModules, externalRegistryModules);
         let resolvedMainPath = mainImportsPath;
         if (!resolvedMainPath) {
             try {
@@ -2301,9 +2374,10 @@ export class DetailedParser {
         let lines = processed.split("\n")
             .map(l => DetailedParser.stripInlineComment(l).replace(/\r/g, ""));
         const extractedShaderFilters = DetailedParser.extractShaderFilterLines(lines);
-        DetailedParser.loadTranspileShaderFiltersFromLines(extractedShaderFilters.filterLines);
+        const dependencyFilters = DetailedParser.extractShaderFilterLines(InlineWgsl.normalize(dependencySource).split("\n")).filterLines;
+        DetailedParser.loadTranspileShaderFiltersFromLines(dependencyFilters);
         const featureContext = {
-            source: lines.join("\n"),
+            source: lines.join("\n") + "\n" + dependencySource + "\n" + visibleSource,
             backupScope: DetailedParser.inferBackupDefaultScope(str, outPath, backupScopeHint),
             shaderFilterRules: DetailedParser.buildTranspiledShaderFilterRulesSource(),
         };
@@ -2321,6 +2395,13 @@ export class DetailedParser {
         lines = extractedShaderFilters.lines;
         lines = DetailedParser.joinIndentedLines(lines);
 
+        const computeEnabled = enabledFeatures.some(feature => feature.imports.some(line => line.includes("ComputeRuntime")));
+        const htmlEnabled = enabledFeatures.some(feature => feature.imports.some(line => line.includes("HtmlUI")));
+        const htmlControls = new Set<string>();
+        const htmlSteps = new Set<string>();
+        const mathPrograms = new Set<string>();
+        let activeMathProgram: string | undefined;
+
         const body: string[] = [];
         const declaredVars = new Set<string>();
         DetailedParser.transpileTexAliasToUniform = new Map<string, string>();
@@ -2334,7 +2415,7 @@ export class DetailedParser {
         let scaffoldInserted = false;
 
         type TBlock = {
-            kind: "special" | "named" | "pingpong" | "uniforms" | "key" | "keyRelease" | "groupedLet" | "resource" | "programBlock" | "rebind" | "framebufferBlock" | "unbindFBOBlock" | "while" | "templateBlock" | "functionBlock" | "drawCallBlock",
+            kind: "special" | "named" | "htmlCallback" | "pingpong" | "uniforms" | "key" | "keyRelease" | "groupedLet" | "resource" | "programBlock" | "rebind" | "framebufferBlock" | "unbindFBOBlock" | "while" | "templateBlock" | "functionBlock" | "drawCallBlock",
             name: string,
             ifDepth: number,
             loopCount: number,
@@ -2372,11 +2453,14 @@ export class DetailedParser {
             const raw = lines[i];
             const line = DetailedParser.stripInlineDslTags(raw.trim());
             if (!line) continue;
+            if (htmlEnabled && /^html\s+["']/.test(line)) continue;
             if (DetailedParser.isBackupPathReplaceDirective(line)) continue;
 
             const marker = line.match(/^<(?:\/)?([A-Za-z_][\w-]*)(?:\/)?>$/);
             if (marker) {
                 const name = marker[1];
+                // Runtime setup belongs to the document, never to a selection's generated-code view.
+                if (/^__ProjectionStart_\d+$/.test(name)) insertScaffold();
                 usedMarkers.add(name);
                 body.push(`${ind()}//<${name}>`);
                 const kept = preserved.get(name) || [];
@@ -2388,6 +2472,103 @@ export class DetailedParser {
             insertScaffold();
 
             const currentBlock = blockStack[blockStack.length - 1];
+
+            const verbatim = VerbatimTypeScript.decodeLine(line);
+            if (verbatim !== undefined && !currentBlock?.buffer) {
+                const nodeRequire = typeof require === "function" ? require : DetailedParser.getNodeRequire();
+                if (!nodeRequire) throw new Error("Verbatim TypeScript requires the Node.js parser");
+                const info = VerbatimTypeScript.inspect(verbatim, nodeRequire("typescript"));
+                info.declared.forEach(name => declaredVars.add(name));
+                info.controls.forEach(control => htmlControls.add(control.name));
+                info.steps.forEach(name => htmlSteps.add(name));
+                info.kernels.forEach(name => { mathPrograms.add(name); activeMathProgram = name; });
+                body.push(verbatim); continue;
+            }
+
+            if (computeEnabled && !currentBlock?.buffer) {
+                const shaderDeclaration = /^(?:(let|const|var)\s+)?([A-Za-z_]\w*)\s*=\s*wgsl\s*\(/.exec(line);
+                if (shaderDeclaration) {
+                    const [, keyword, name] = shaderDeclaration;
+                    const code = line.replace(/^(?:(?:let|const|var)\s+)?[A-Za-z_]\w*\s*=/, `${declaredVars.has(name) ? name : `${keyword ?? "var"} ${name}`} =`);
+                    body.push(`${ind()}${DetailedParser.appendSemicolon(code)}`);
+                    declaredVars.add(name); continue;
+                }
+            }
+
+            if (htmlEnabled && !currentBlock?.buffer) {
+                const nodeRequire = typeof require === "function" ? require : DetailedParser.getNodeRequire();
+                if (!nodeRequire) throw new Error("HTML DSL requires the Node parser");
+                const ts = nodeRequire("typescript");
+                if (/^html\s+["']/.test(line)) continue;
+                const control = HtmlBlock.control(line, ts);
+                if (control) {
+                    if (declaredVars.has(control.name)) throw new Error(`Control variable already declared: ${control.name}`);
+                    body.push(`${ind()}var ${control.name} = htmlUI.control(${JSON.stringify(control.kind)}, ${JSON.stringify(control.id)}, { ${control.options} });`);
+                    declaredVars.add(control.name); htmlControls.add(control.name); continue;
+                }
+                const callback = HtmlBlock.callback(line);
+                if (callback) {
+                    if (!callback.step && !htmlControls.has(callback.name)) throw new Error(`Event control not declared: ${callback.name}`);
+                    if (callback.step && declaredVars.has(callback.name)) throw new Error(`Step already declared: ${callback.name}`);
+                    const contents = ComputeBlock.take(lines, i, ts);
+                    lines.splice(i + 1, contents.end - i, ...HtmlBlock.statements(contents.body, ts), "}");
+                    body.push(`${ind()}${callback.header}`); indent++;
+                    blockStack.push({ kind: "htmlCallback", name: callback.name, ifDepth: 0, loopCount: 0 });
+                    if (callback.step) { declaredVars.add(callback.name); htmlSteps.add(callback.name); }
+                    continue;
+                }
+                const stepCall = /^([A-Za-z_]\w*)\(\s*\)\s*;?$/.exec(line);
+                if (stepCall && htmlSteps.has(stepCall[1])) { body.push(`${ind()}await ${stepCall[1]}();`); continue; }
+                const transfer = HtmlBlock.transfer(line, htmlControls, ts);
+                if (transfer) { body.push(`${ind()}${transfer}`); continue; }
+                const configure = /^([A-Za-z_]\w*)\.(?:configure|choices)\s*\(/.exec(line);
+                if (configure && htmlControls.has(configure[1])) { body.push(`${ind()}${line.replace(/;?$/, ";")}`); continue; }
+            }
+
+            if (computeEnabled && !currentBlock?.buffer) {
+                const nodeRequire = typeof require === "function" ? require : DetailedParser.getNodeRequire();
+                if (!nodeRequire) throw new Error("compute requires the Node.js parser");
+                const ts = nodeRequire("typescript");
+                if (/^program\s+/.test(line) && line.endsWith("{")) {
+                    const candidate = ComputeBlock.take(lines, i, ts);
+                    if (MathProgramBlock.definition(candidate.body, ts) !== undefined) {
+                        const program = MathProgramBlock.program(line, candidate.body, declaredVars, ts);
+                        program.code.forEach(code => body.push(`${ind()}${code}`));
+                        mathPrograms.add(program.name); activeMathProgram = program.name;
+                        i = candidate.end; continue;
+                    }
+                }
+                const useMath = /^use\s+([A-Za-z_]\w*)\s*;?$/.exec(line);
+                if (useMath) {
+                    if (mathPrograms.has(useMath[1])) { activeMathProgram = useMath[1]; body.push(`${ind()}computeRuntime.use(${useMath[1]});`); continue; }
+                    activeMathProgram = undefined;
+                }
+                if (activeMathProgram && /^uniforms\s*\{/.test(line)) {
+                    const selection = ComputeBlock.take(lines, i, ts);
+                    body.push(`${ind()}${activeMathProgram}.uniforms(() => (${MathProgramBlock.overrides(selection.body.replace(/\n/g, ","), ts)}));`);
+                    i = selection.end; continue;
+                }
+                const mathAssignment = MathProgramBlock.assignment(line, declaredVars, ts, String(i));
+                if (mathAssignment) { mathAssignment.forEach(code => body.push(`${ind()}${code}`)); continue; }
+                const callback = ComputeBlock.callbackCall(lines, i, ts);
+                if (callback) { body.push(`${ind()}${callback.code}`); i = callback.end; continue; }
+                if (/^(?:compute|renderGPU)(?:\s+[A-Za-z_]\w*)?\s*\{$/.test(line) || /^gpuStruct\s+[A-Za-z_]\w*\s*\{$/.test(line)) {
+                    const ts = nodeRequire("typescript");
+                    const compute = ComputeBlock.take(lines, i, ts);
+                    const emitted = line.startsWith("gpuStruct") ? ComputeBlock.structure(line, compute.body, declaredVars, ts) : ComputeBlock.transpile(line, compute.body, lines.join("\n"), declaredVars, ts);
+                    emitted.forEach(code => body.push(`${ind()}${code}`));
+                    i = compute.end;
+                    continue;
+                }
+                if (/^gpuStruct\s+[A-Za-z_]\w*\s+from\s+/.test(line)) {
+                    ComputeBlock.structure(line, undefined, declaredVars, nodeRequire("typescript")).forEach(code => body.push(`${ind()}${code}`));
+                    continue;
+                }
+                if (/^(?:let|var|const)\s+[A-Za-z_]\w*\s*=/.test(line)) {
+                    const fn = ComputeBlock.functionDeclaration(lines, i, nodeRequire("typescript"));
+                    if (fn) { body.push(`${ind()}${fn.code}`); declaredVars.add(fn.name); i = fn.end; continue; }
+                }
+            }
 
             if (currentBlock?.kind === "uniforms") {
                 if (line === "}") {
@@ -2822,6 +3003,7 @@ export class DetailedParser {
                 }
 
                 const closing = blockStack.pop()!;
+                if (closing.kind === "htmlCallback") { indent--; body.push(`${ind()}});`); continue; }
                 if (closing.kind === "pingpong") {
                     const names = closing.swapNames || [];
                     const reversed = names.flatMap((_, index) => index % 2 === 0 ? [] : [names[index], names[index - 1]]);
@@ -2893,16 +3075,16 @@ export class DetailedParser {
         fileLines.push("");
 
         const result = fileLines.join("\n");
-        await DetailedParser.writeFileSafe(outPath, result);
+        if (!compileOptions.emitOnly) await DetailedParser.writeFileSafe(outPath, result);
         return result;
     }
 
     /**
      * Método principal para parsear y ejecutar la configuración del script.
      */
-    static async parse(str: string, gl: WebGL2RenderingContext, thiscontext, outPath?: string, mainImportsPath?: string, backupScopeHint?: string, preserveGeneratedSections = true, runtimeFeatureFlags: Record<string, boolean> = {}, registryModules: string[] = [], externalRegistryModules: RegistryDefinition[] = []) {
+    static async parse(str: string, gl: WebGL2RenderingContext, thiscontext, outPath?: string, mainImportsPath?: string, backupScopeHint?: string, preserveGeneratedSections = true, runtimeFeatureFlags: Record<string, boolean> = {}, registryModules: string[] = [], externalRegistryModules: RegistryDefinition[] = [], compileOptions: { prefabs?: PrefabDefinition[]; emitOnly?: boolean } = {}) {
         if (outPath) {
-            return await DetailedParser.transpileToFile(str, outPath, mainImportsPath, backupScopeHint, preserveGeneratedSections, runtimeFeatureFlags, registryModules, externalRegistryModules);
+            return await DetailedParser.transpileToFile(str, outPath, mainImportsPath, backupScopeHint, preserveGeneratedSections, runtimeFeatureFlags, registryModules, externalRegistryModules, compileOptions);
         }
         str = await DetailedParser.resolveParseTextImports(str);
         DetailedParser.activateRegistries(str, thiscontext?.registryModules, externalRegistryModules);

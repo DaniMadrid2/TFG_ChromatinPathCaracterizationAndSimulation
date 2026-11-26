@@ -3,6 +3,14 @@
   "name": "ParseText TS",
   "patterns": [
     {
+      "name": "keyword.control.webgpu.parse-text-ts",
+      "match": "\\b(?:create\\s+wgsl|compute|calculate|renderGPU|gpuStruct|IF|ELSE|html|step|event|onInput|onChange|onClick|vertical|Slider|NumberSelect|Select|Checkbox|Button|TextInput|Output)\\b"
+    },
+    {
+      "name": "storage.type.webgpu.parse-text-ts",
+      "match": "\\b(?:f32|i32|u32|int|bool)\\b"
+    },
+    {
       "name": "comment.line.phase.parse-text-ts",
       "match": "^\\s*//\\?.*$"
     },

@@ -6,6 +6,12 @@
       "*/"
     ]
   },
+  "folding": {
+    "markers": {
+      "start": "^\\s*/\\*(?: @prefab:v1\\s*|__DSLProjection_v1\\s*)$",
+      "end": "^\\s*\\*/\\s*$"
+    }
+  },
   "brackets": [
     [
       "{",

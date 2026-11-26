@@ -663,6 +663,1488 @@ var init_ShaderFilterSet = __esm({
   }
 });
 
+// src/dependencies/Code/HTML/HtmlControls.ts
+var HtmlControls_exports = {};
+__export(HtmlControls_exports, {
+  HtmlControl: () => HtmlControl,
+  HtmlUI: () => HtmlUI,
+  controlTemplates: () => controlTemplates,
+  detectUse: () => detectUse4,
+  runtimeFeature: () => runtimeFeature4
+});
+var controlTemplates, HtmlControl, HtmlUI, runtimeFeature4, detectUse4;
+var init_HtmlControls = __esm({
+  "src/dependencies/Code/HTML/HtmlControls.ts"() {
+    controlTemplates = {
+      Slider: { tag: "input", attributes: { type: "range", step: "0.001" } },
+      NumberSelect: { tag: "input", attributes: { type: "number", step: "0.001" } },
+      Select: { tag: "select", attributes: {} },
+      Checkbox: { tag: "input", attributes: { type: "checkbox" } },
+      Button: { tag: "button", attributes: { type: "button" } },
+      TextInput: { tag: "input", attributes: { type: "text" } },
+      Output: { tag: "output", attributes: {} }
+    };
+    HtmlControl = class {
+      /** Connect a generated native element and initialize it without emitting artificial user events. */
+      constructor(ui, kind, id2, options = {}) {
+        this.ui = ui;
+        this.kind = kind;
+        this.id = id2;
+        this.optionValues = [];
+        this.handlers = /* @__PURE__ */ new Map();
+        this.removers = [];
+        this.listened = /* @__PURE__ */ new Set();
+        this.disposed = false;
+        const element = document.getElementById(id2);
+        if (!element || element.tagName.toLowerCase() !== controlTemplates[kind].tag) throw new Error(`Missing or incompatible HTML ${kind}: ${id2}`);
+        this.element = element;
+        if ((kind === "Slider" || kind === "NumberSelect") && !element.hasAttribute("value")) element.value = String(options.min ?? 0);
+        if (kind === "Select") this.optionValues = Array.from(element.options).map((option) => option.value);
+        this.configure(options);
+        this.committed = this.read();
+        this.binding = options.bind;
+        this.binding?.(this.committed);
+        for (const name of ["input", "change", "click"]) this.listen(name);
+      }
+      /** Register native events once; additional DOM/custom events are connected on demand. */
+      listen(name) {
+        if (this.listened.has(name)) return;
+        this.listened.add(name);
+        const listener = (event) => {
+          try {
+            const value = this.read();
+            void this.ui.enqueue(async () => {
+              this.committed = value;
+              this.binding?.(value);
+              await this.handlers.get(name)?.(event);
+            });
+          } catch (error) {
+            this.ui.report(error);
+          }
+        };
+        this.element.addEventListener(name, listener);
+        this.removers.push(() => this.element.removeEventListener(name, listener));
+      }
+      /** Last committed event value, rather than the value of a later queued DOM event. */
+      get value() {
+        return this.committed;
+      }
+      /** Assigning a value follows the same binding/event path as user input. */
+      set value(value) {
+        this.setValue(value);
+      }
+      /** Replace the callback associated with one native event without duplicating listeners. */
+      on(name, handler) {
+        if (this.disposed || !/^[A-Za-z][\w:-]*$/.test(name)) throw new Error(`Disposed control or invalid event: ${name}`);
+        this.listen(name);
+        this.handlers.set(name, handler);
+        return this;
+      }
+      get onInput() {
+        return this.handlers.get("input");
+      }
+      set onInput(handler) {
+        if (handler) this.on("input", handler);
+        else this.handlers.delete("input");
+      }
+      get onChange() {
+        return this.handlers.get("change");
+      }
+      set onChange(handler) {
+        if (handler) this.on("change", handler);
+        else this.handlers.delete("change");
+      }
+      get onClick() {
+        return this.handlers.get("click");
+      }
+      set onClick(handler) {
+        if (handler) this.on("click", handler);
+        else this.handlers.delete("click");
+      }
+      /** Read the native representation, preserving the original value type of select options. */
+      read() {
+        const input = this.element;
+        if (this.kind === "Slider" || this.kind === "NumberSelect") {
+          if (!Number.isFinite(input.valueAsNumber) || !input.checkValidity()) throw new Error(`Invalid numeric value for ${this.id}`);
+          return input.valueAsNumber;
+        }
+        if (this.kind === "Checkbox") return input.checked;
+        if (this.kind === "Select") return this.optionValues[this.element.selectedIndex];
+        if (this.kind === "Output" || this.kind === "Button") return this.element.textContent;
+        return input.value;
+      }
+      /** Change min/max/step and optionally vertical orientation; explicitly emit to update a linked variable. */
+      range(min, max, step = 1e-3, vertical = false) {
+        if (![min, max, step].every(Number.isFinite) || max < min || step <= 0) throw new Error(`Invalid range for ${this.id}`);
+        const input = this.element;
+        input.min = String(min);
+        input.max = String(max);
+        input.step = String(step);
+        const value = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : min;
+        const steps = Math.min(Math.floor((max - min) / step + 1e-9), Math.max(0, Math.round((value - min) / step)));
+        input.value = String(Number((min + steps * step).toPrecision(15)));
+        if (vertical) {
+          input.style.writingMode = "vertical-lr";
+          input.style.direction = "rtl";
+        } else {
+          input.style.removeProperty("writing-mode");
+          input.style.removeProperty("direction");
+        }
+        this.committed = this.read();
+        this.binding?.(this.committed);
+        return this;
+      }
+      /** Replace select entries while retaining values as strings, numbers or caller-defined objects. */
+      choices(values) {
+        if (this.kind !== "Select" || !values.length) throw new Error(`Select ${this.id} needs nonempty choices`);
+        this.element.replaceChildren();
+        this.optionValues = [];
+        for (const value of values) {
+          const entry = typeof value === "object" ? value : { label: String(value), value };
+          const option = document.createElement("option");
+          option.value = String(this.optionValues.length);
+          option.textContent = entry.label;
+          this.optionValues.push(entry.value);
+          this.element.append(option);
+        }
+        this.committed = this.read();
+        return this;
+      }
+      /** Configure a control without dispatching events; event bindings update on the next emitted change. */
+      configure(options) {
+        if (this.kind === "Slider" || this.kind === "NumberSelect") {
+          const input = this.element;
+          this.range(options.min ?? (input.min ? Number(input.min) : 0), options.max ?? (input.max ? Number(input.max) : 100), options.step ?? (input.step ? Number(input.step) : 1e-3), options.vertical ?? false);
+        }
+        if (options.choices) this.choices(options.choices);
+        if (options.label !== void 0) {
+          if (this.kind === "Button" || this.kind === "Output") this.element.textContent = options.label;
+          else this.element.setAttribute("aria-label", options.label);
+        }
+        if (options.bind) this.binding = options.bind;
+        if (options.value !== void 0) this.setValue(options.value, false);
+        return this;
+      }
+      /** Set a value, optionally notifying bindings and onInput listeners through the event queue. */
+      setValue(value, emit = true) {
+        const input = this.element;
+        if (this.kind === "Checkbox") input.checked = Boolean(value);
+        else if (this.kind === "Select") {
+          const index = this.optionValues.findIndex((item) => Object.is(item, value));
+          if (index < 0) throw new Error(`Unknown option for ${this.id}`);
+          this.element.selectedIndex = index;
+        } else if (this.kind === "Button" || this.kind === "Output") this.element.textContent = String(value);
+        else input.value = String(value);
+        this.committed = this.read();
+        if (emit) this.element.dispatchEvent(new Event("input", { bubbles: true }));
+        else this.binding?.(this.committed);
+        return this;
+      }
+      /** Remove callbacks/listeners without removing the authored HTML element. */
+      dispose() {
+        this.disposed = true;
+        this.removers.forEach((remove) => remove());
+        this.removers.length = 0;
+        this.handlers.clear();
+        this.listened.clear();
+        this.binding = void 0;
+      }
+    };
+    HtmlUI = class {
+      constructor() {
+        this.controls = /* @__PURE__ */ new Map();
+        this.tail = Promise.resolve();
+        this.disposed = false;
+      }
+      /** Register each ID once, matching the native tag generated from its template placeholder. */
+      control(kind, id2, options = {}) {
+        if (this.disposed || this.controls.has(id2)) throw new Error(`Disposed UI or duplicate control: ${id2}`);
+        const control = new HtmlControl(this, kind, id2, options);
+        this.controls.set(id2, control);
+        return control;
+      }
+      /** Serialize native events across all controls and route asynchronous failures to the error outlet. */
+      enqueue(callback) {
+        const operation = this.tail.catch(() => {
+        }).then(async () => {
+          if (!this.disposed) {
+            await callback();
+            const outlet = document.querySelector("[data-dnti-errors]");
+            if (outlet) outlet.textContent = "";
+          }
+        });
+        this.tail = operation.catch((error) => this.report(error));
+        return this.tail;
+      }
+      /** Create a callable serialized step; its queue is independent so awaiting it inside an event cannot deadlock. */
+      step(name, callback) {
+        let tail = Promise.resolve();
+        return (event) => {
+          const operation = tail.catch(() => {
+          }).then(async () => {
+            if (this.disposed) throw new Error(`Disposed step: ${name}`);
+            try {
+              await callback(event);
+            } catch (error) {
+              throw new Error(`Step ${name}: ${String(error)}`);
+            }
+          });
+          tail = operation;
+          return operation;
+        };
+      }
+      /** Fill arrays in place, preserving references held by calculations or snippets. */
+      readInto(target, controls) {
+        const values = controls.map((control) => control.value);
+        if (Array.isArray(target)) {
+          target.splice(0, target.length, ...values);
+          return target;
+        }
+        if (target instanceof Float32Array || target instanceof Int32Array || target instanceof Uint32Array) {
+          if (target.length !== values.length || values.some((value) => typeof value !== "number" || !Number.isFinite(value))) throw new Error("Control values must match the numeric typed array shape");
+          if (target instanceof Float32Array && values.some((value) => !Number.isFinite(Math.fround(value)))) throw new Error("Control value does not fit f32");
+          if (!(target instanceof Float32Array) && values.some((value) => !Number.isInteger(value) || value < (target instanceof Uint32Array ? 0 : -2147483648) || value > (target instanceof Uint32Array ? 4294967295 : 2147483647))) throw new Error("Control value does not fit the integer array");
+          target.set(values);
+          return target;
+        }
+        if (controls.length !== 1) throw new Error("Multiple controls require an array destination");
+        return values[0];
+      }
+      /** Display errors in an authored outlet, falling back to the browser console. */
+      report(error) {
+        const outlet = document.querySelector("[data-dnti-errors]");
+        if (outlet) outlet.textContent = String(error);
+        else console.error(error);
+      }
+      /** Await committed UI events, including any steps awaited by their callbacks. */
+      async settled() {
+        await this.tail;
+      }
+      /** Remove listeners and ignore queued events; already submitted GPU work is not cancelled. */
+      dispose() {
+        this.disposed = true;
+        this.controls.forEach((control) => control.dispose());
+        this.controls.clear();
+      }
+    };
+    runtimeFeature4 = {
+      imports: ['import { HtmlUI } from "/Code/HTML/HtmlControls.js";'],
+      setup: () => ["const htmlUI = new HtmlUI();"]
+    };
+    detectUse4 = ({ source }) => /^\s*(?:html\s+["']|(?:[A-Za-z_]\w*\s*=\s*)?(?:Slider|NumberSelect|Select|Checkbox|Button|TextInput|Output)\s+["']|step\s+[A-Za-z_]\w*\s*\{|(?:event|onInput|onChange|onClick)\s+)/m.test(source) || /\bhtmlUI\.(?:control|step|readInto)\s*\(/.test(source);
+  }
+});
+
+// src/dependencies/Code/WebGPU/GPUStruct.ts
+var GPUStruct;
+var init_GPUStruct = __esm({
+  "src/dependencies/Code/WebGPU/GPUStruct.ts"() {
+    GPUStruct = class _GPUStruct {
+      /** Infer fields from initial values, with an optional explicit type per field. */
+      constructor(values, schema = {}) {
+        const fields = [];
+        let offset = 0;
+        for (const [name, value] of Object.entries(values)) {
+          _GPUStruct.identifier(name);
+          const type = schema[name] ?? _GPUStruct.infer(value);
+          const components = type === "mat4x4<f32>" ? 16 : Number(/^vec([234])</.exec(type)?.[1] ?? 1);
+          if (!/^(f32|i32|u32|vec[234]<(f32|i32|u32)>|mat4x4<f32>)$/.test(type)) {
+            throw new Error(`Unsupported GPU field type: ${type}`);
+          }
+          const alignment = components === 1 ? 4 : components === 2 ? 8 : 16;
+          offset = Math.ceil(offset / alignment) * alignment;
+          fields.push({ name, type, offset, components });
+          offset += components * 4;
+        }
+        if (!fields.length) throw new Error("A GPU structure needs at least one field");
+        for (const name of Object.keys(schema)) {
+          if (!Object.prototype.hasOwnProperty.call(values, name)) throw new Error(`Schema field has no initial value: ${name}`);
+        }
+        this.fields = fields;
+        this.byteLength = Math.ceil(offset / 16) * 16;
+        this.pack(values);
+      }
+      /** Validate names before inserting them into generated WGSL declarations. */
+      static identifier(name) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || name === "_" || name.startsWith("__") || name.startsWith("dnti")) {
+          throw new Error(`Invalid or reserved GPU name: ${name}`);
+        }
+        return name;
+      }
+      /** Infer one field; ambiguous or unsupported shapes must be specified differently. */
+      static infer(value) {
+        if (typeof value === "boolean") return "u32";
+        if (typeof value === "number") return "f32";
+        if (!Array.isArray(value) && !(value instanceof Float32Array) && !(value instanceof Int32Array) && !(value instanceof Uint32Array)) throw new Error("GPU fields must be numeric scalars, vectors or matrices; declare nested data separately");
+        const scalar = value instanceof Int32Array ? "i32" : value instanceof Uint32Array ? "u32" : "f32";
+        if (value.length >= 2 && value.length <= 4) return `vec${value.length}<${scalar}>`;
+        if (value.length === 16 && scalar === "f32") return "mat4x4<f32>";
+        throw new Error("GPU fields must be scalars, vectors of 2-4 values, or a 4x4 float matrix");
+      }
+      /** Emit a WGSL struct matching the packed offsets; matrices are column-major. */
+      declaration(name) {
+        _GPUStruct.identifier(name);
+        return `struct ${name} {
+${this.fields.map((field) => `    ${field.name}: ${field.type},`).join("\n")}
+};`;
+      }
+      /** Pack complete values, rejecting invalid integers, nonfinite values and wrong lengths. */
+      pack(values) {
+        for (const name of Object.keys(values)) {
+          if (!this.fields.some((field) => field.name === name)) throw new Error(`Unknown GPU field: ${name}`);
+        }
+        const bytes = new Uint8Array(this.byteLength);
+        const view = new DataView(bytes.buffer);
+        for (const field of this.fields) {
+          const value = values[field.name];
+          if (value === void 0) throw new Error(`Missing GPU field: ${field.name}`);
+          const components = typeof value === "number" || typeof value === "boolean" ? [Number(value)] : value;
+          if (components.length !== field.components) throw new Error(`Wrong component count for ${field.name}`);
+          const scalar = field.type.includes("u32") ? "u32" : field.type.includes("i32") ? "i32" : "f32";
+          for (let i = 0; i < components.length; i++) {
+            const number = components[i];
+            if (!Number.isFinite(number)) throw new Error(`Nonfinite GPU value in ${field.name}`);
+            if (scalar !== "f32" && (!Number.isInteger(number) || number < (scalar === "u32" ? 0 : -2147483648) || number > (scalar === "u32" ? 4294967295 : 2147483647))) {
+              throw new Error(`Value does not fit ${scalar}: ${field.name}`);
+            }
+            if (scalar === "f32" && !Number.isFinite(Math.fround(number))) throw new Error(`Value does not fit f32: ${field.name}`);
+            const offset = field.offset + i * 4;
+            if (scalar === "u32") view.setUint32(offset, number, true);
+            else if (scalar === "i32") view.setInt32(offset, number, true);
+            else view.setFloat32(offset, number, true);
+          }
+        }
+        return bytes;
+      }
+    };
+  }
+});
+
+// src/dependencies/Code/WebGPU/webgpuMan.ts
+var BUFFER, TEXTURE, STAGE, WebGPUMan, GPUDataBuffer, GPUUniforms, GPUImage, GPUImageSampler, GPUCommandBatch, GPUProgram, GPUComputeProgram, GPURenderProgram;
+var init_webgpuMan = __esm({
+  "src/dependencies/Code/WebGPU/webgpuMan.ts"() {
+    init_GPUStruct();
+    init_GPUStruct();
+    BUFFER = { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128 };
+    TEXTURE = { COPY_SRC: 1, COPY_DST: 2, BINDING: 4, STORAGE: 8, ATTACHMENT: 16 };
+    STAGE = { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 };
+    WebGPUMan = class _WebGPUMan {
+      /** Wrap a device directly, optionally configuring a canvas for presentation. */
+      constructor(device, options = {}, ownsDevice = false) {
+        this.device = device;
+        this.resources = /* @__PURE__ */ new Set();
+        this.programs = /* @__PURE__ */ new Set();
+        this.disposed = false;
+        this.ownsDevice = ownsDevice;
+        this.format = options.format ?? options.gpu?.getPreferredCanvasFormat() ?? globalThis.navigator?.gpu?.getPreferredCanvasFormat() ?? "bgra8unorm";
+        if (options.canvas) this.attachCanvas(options.canvas, options.alphaMode);
+      }
+      get context() {
+        return this.canvasContext;
+      }
+      get canvas() {
+        return this.canvasElement;
+      }
+      /** Select an adapter unless an existing device was supplied; never request all limits blindly. */
+      static async create(options = {}) {
+        if (options.device) return new _WebGPUMan(options.device, options);
+        const gpu = options.gpu ?? globalThis.navigator?.gpu;
+        if (!gpu) throw new Error("WebGPU is unavailable; in Node.js pass { gpu } or { device }");
+        const adapter = await gpu.requestAdapter(options.adapter ?? { powerPreference: "high-performance" });
+        if (!adapter) throw new Error("No compatible WebGPU adapter found");
+        const device = await adapter.requestDevice(options.deviceOptions);
+        try {
+          return new _WebGPUMan(device, { ...options, gpu }, true);
+        } catch (error) {
+          device.destroy();
+          throw error;
+        }
+      }
+      /** Reject new operations after disposal. */
+      assertAlive() {
+        if (this.disposed) throw new Error("WebGPU manager has been disposed");
+      }
+      /** Attach presentation after compute initialization without creating another device. */
+      attachCanvas(canvas, alphaMode = "opaque") {
+        this.assertAlive();
+        const context = canvas.getContext("webgpu");
+        if (!context) throw new Error("Cannot create a WebGPU canvas context");
+        context.configure({ device: this.device, format: this.format, alphaMode });
+        if (this.canvasContext && this.canvasContext !== context) this.canvasContext.unconfigure();
+        this.canvasContext = context;
+        this.canvasElement = canvas;
+        return this;
+      }
+      /** Report enabled device features and the limits used to validate this library's resources. */
+      capabilities() {
+        this.assertAlive();
+        const names = ["maxBufferSize", "maxStorageBufferBindingSize", "maxUniformBufferBindingSize", "maxTextureDimension2D", "maxBindGroups", "maxBindingsPerBindGroup", "maxComputeWorkgroupSizeX", "maxComputeWorkgroupSizeY", "maxComputeWorkgroupSizeZ", "maxComputeInvocationsPerWorkgroup", "maxComputeWorkgroupsPerDimension"];
+        return { features: Array.from(this.device.features), limits: Object.fromEntries(names.map((name) => [name, this.device.limits[name]])) };
+      }
+      /** Upload an array, or allocate a number of scalar elements; numbers default to f32. */
+      buffer(data, options = {}) {
+        this.assertAlive();
+        return new GPUDataBuffer(this, data, options);
+      }
+      /** Create float or integer vertex data without manually specifying usage flags. */
+      vertexBuffer(data, options = {}) {
+        return this.buffer(data, { ...options, usage: options.usage ?? BUFFER.VERTEX | BUFFER.STORAGE | BUFFER.COPY_SRC | BUFFER.COPY_DST });
+      }
+      /** Create unsigned 32-bit indices, still copyable and usable by compute programs. */
+      indexBuffer(data, options = {}) {
+        return this.buffer(data, { ...options, type: "u32", usage: options.usage ?? BUFFER.INDEX | BUFFER.STORAGE | BUFFER.COPY_SRC | BUFFER.COPY_DST });
+      }
+      /** Allocate structured uniforms whose field types can be inferred or supplied. */
+      uniforms(values, schema = {}, label) {
+        this.assertAlive();
+        return new GPUUniforms(this, values, schema, label);
+      }
+      /** Create a 2D image; dimensions default to the attached canvas when available. */
+      texture(options = {}) {
+        this.assertAlive();
+        return new GPUImage(this, options);
+      }
+      /** Create a sampler, defaulting to nearest sampling and clamped coordinates. */
+      sampler(options = {}) {
+        this.assertAlive();
+        return new GPUImageSampler(this, options);
+      }
+      /** Construct a compute program from a WGSL body or explicit complete source. */
+      compute(code, options = {}) {
+        this.assertAlive();
+        const program = new GPUComputeProgram(this, code, options);
+        this.programs.add(program);
+        return program;
+      }
+      /** Construct a render program, using a fullscreen triangle if no vertex entry is specified. */
+      render(code, options = {}) {
+        this.assertAlive();
+        const program = new GPURenderProgram(this, code, options);
+        this.programs.add(program);
+        return program;
+      }
+      /** Group several GPU operations into a single command-buffer submission. */
+      batch(label) {
+        this.assertAlive();
+        return new GPUCommandBatch(this, label);
+      }
+      /** Wait for submitted work; run/draw themselves only submit or encode commands. */
+      async done() {
+        this.assertAlive();
+        await this.device.queue.onSubmittedWorkDone();
+        return this;
+      }
+      /** Compile WGSL and report source locations before creating a pipeline. */
+      async shader(code, label) {
+        this.assertAlive();
+        const module2 = this.device.createShaderModule({ code, label });
+        const info = await module2.getCompilationInfo();
+        const errors = info.messages.filter((message) => message.type === "error");
+        if (errors.length) throw new Error(errors.map((error) => `${label ?? "WGSL"}:${error.lineNum}:${error.linePos} ${error.message}`).join("\n"));
+        return module2;
+      }
+      /** Release owned resources; externally supplied devices remain usable. */
+      dispose() {
+        if (this.disposed) return;
+        for (const program of this.programs) program.dispose();
+        for (const resource of [...this.resources]) resource.dispose();
+        this.context?.unconfigure();
+        if (this.ownsDevice) this.device.destroy();
+        this.disposed = true;
+      }
+    };
+    GPUDataBuffer = class {
+      /** Infer type from typed arrays and allocation size from the number of elements. */
+      constructor(gpu, data, options = {}) {
+        this.gpu = gpu;
+        this.disposed = false;
+        gpu.assertAlive();
+        this.type = options.type ?? (data instanceof Uint32Array ? "u32" : data instanceof Int32Array ? "i32" : "f32");
+        this.length = typeof data === "number" ? data : data.length;
+        if (!Number.isSafeInteger(this.length) || this.length < 0) throw new Error("Buffer length must be a nonnegative integer");
+        this.byteLength = Math.max(4, this.length * 4);
+        if (this.byteLength > gpu.device.limits.maxBufferSize) throw new Error("Buffer exceeds device maxBufferSize");
+        const initial = typeof data === "number" ? void 0 : this.convert(data);
+        this.handle = gpu.device.createBuffer({
+          label: options.label,
+          size: this.byteLength,
+          usage: options.usage ?? BUFFER.STORAGE | BUFFER.COPY_SRC | BUFFER.COPY_DST,
+          mappedAtCreation: !!initial
+        });
+        if (initial) {
+          new Uint8Array(this.handle.getMappedRange()).set(new Uint8Array(initial.buffer, initial.byteOffset, initial.byteLength));
+          this.handle.unmap();
+        }
+        gpu.resources.add(this);
+      }
+      /** Validate the lifetime and optional usage flags of a resource. */
+      assertUsable(usage = 0) {
+        this.gpu.assertAlive();
+        if (this.disposed) throw new Error("GPU buffer has been disposed");
+        if ((this.handle.usage & usage) !== usage) throw new Error("GPU buffer is missing the required usage flags");
+      }
+      /** Convert values without silently truncating integers or overflowing float32. */
+      convert(data) {
+        for (const value of data) {
+          if (!Number.isFinite(value)) throw new Error("GPU arrays require finite numbers");
+          if (this.type === "f32" ? !Number.isFinite(Math.fround(value)) : !Number.isInteger(value) || value < (this.type === "u32" ? 0 : -2147483648) || value > (this.type === "u32" ? 4294967295 : 2147483647)) {
+            throw new Error(`GPU value does not fit ${this.type}`);
+          }
+        }
+        const ArrayType = this.type === "u32" ? Uint32Array : this.type === "i32" ? Int32Array : Float32Array;
+        return data instanceof ArrayType ? data : new ArrayType(data);
+      }
+      /** Update elements within capacity; offsets are elements, not bytes. */
+      fill(data, offset = 0) {
+        this.assertUsable(BUFFER.COPY_DST);
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset + data.length > this.length) throw new Error("Buffer write exceeds allocated length");
+        const values = this.convert(data);
+        if (values.byteLength) this.gpu.device.queue.writeBuffer(this.handle, offset * 4, values);
+        return this;
+      }
+      /** Copy GPU data without a CPU read; partial copies use element offsets. */
+      copyFrom(source, options = {}, batch) {
+        this.assertUsable(BUFFER.COPY_DST);
+        source.assertUsable(BUFFER.COPY_SRC);
+        if (source.gpu !== this.gpu || source.type !== this.type || source === this) throw new Error("Copy requires distinct buffers with the same device and scalar type");
+        const sourceOffset = options.sourceOffset ?? 0;
+        const offset = options.offset ?? 0;
+        const length = options.length ?? source.length - sourceOffset;
+        if (![sourceOffset, offset, length].every((value) => Number.isSafeInteger(value) && value >= 0) || sourceOffset + length > source.length || offset + length > this.length) throw new Error("Invalid buffer copy range");
+        const commands = batch ?? this.gpu.batch("Buffer copy");
+        commands.assertOwner(this.gpu);
+        if (length) commands.encoder.copyBufferToBuffer(source.handle, sourceOffset * 4, this.handle, offset * 4, length * 4);
+        if (!batch) commands.submit();
+        return this;
+      }
+      /** Read the logical array through a temporary staging buffer, always released afterwards. */
+      async read() {
+        this.assertUsable(BUFFER.COPY_SRC);
+        const ArrayType = this.type === "u32" ? Uint32Array : this.type === "i32" ? Int32Array : Float32Array;
+        if (!this.length) return new ArrayType(0);
+        const staging = this.gpu.device.createBuffer({ size: this.byteLength, usage: BUFFER.MAP_READ | BUFFER.COPY_DST });
+        try {
+          const commands = this.gpu.batch("Buffer readback");
+          commands.encoder.copyBufferToBuffer(this.handle, 0, staging, 0, this.byteLength);
+          commands.submit();
+          await staging.mapAsync(1);
+          return new ArrayType(staging.getMappedRange().slice(0, this.length * 4));
+        } finally {
+          staging.destroy();
+        }
+      }
+      /** Release the allocation and remove it from its owner's resource list. */
+      dispose() {
+        if (!this.disposed) {
+          this.handle.destroy();
+          this.gpu.resources.delete(this);
+          this.disposed = true;
+        }
+      }
+    };
+    GPUUniforms = class _GPUUniforms extends GPUDataBuffer {
+      /** Infer or override a flat uniform schema and upload its initial values. */
+      constructor(gpu, values, schema = {}, label) {
+        const structure = new GPUStruct(values, schema);
+        super(gpu, structure.byteLength / 4, { usage: BUFFER.UNIFORM | BUFFER.COPY_DST | BUFFER.COPY_SRC, label });
+        this.structure = structure;
+        this.values = _GPUUniforms.snapshot(values);
+        this.set(values);
+      }
+      /** Keep private copies of vectors so later external mutations are not uploaded accidentally. */
+      static snapshot(values) {
+        return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === "number" || typeof value === "boolean" ? value : Array.from(value)]));
+      }
+      /** Update only specified fields while retaining the rest of the current values. */
+      set(values) {
+        this.assertUsable(BUFFER.COPY_DST);
+        const next = { ...this.values, ..._GPUUniforms.snapshot(values) };
+        const bytes = this.structure.pack(next);
+        this.gpu.device.queue.writeBuffer(this.handle, 0, bytes);
+        this.values = next;
+        return this;
+      }
+    };
+    GPUImage = class {
+      /** Default to rgba8unorm and sampled/renderable/copyable usage; storage is opt-in. */
+      constructor(gpu, options = {}) {
+        this.gpu = gpu;
+        this.disposed = false;
+        gpu.assertAlive();
+        const size = options.size ?? (gpu.canvas ? [gpu.canvas.width, gpu.canvas.height] : void 0);
+        if (!size || !size.every((value) => Number.isSafeInteger(value) && value > 0 && value <= gpu.device.limits.maxTextureDimension2D)) throw new Error("Provide valid texture dimensions or attach a canvas");
+        [this.width, this.height] = size;
+        this.format = options.format ?? "rgba8unorm";
+        this.handle = gpu.device.createTexture({
+          label: options.label,
+          size: [this.width, this.height],
+          format: this.format,
+          usage: options.usage ?? TEXTURE.COPY_SRC | TEXTURE.COPY_DST | TEXTURE.BINDING | TEXTURE.ATTACHMENT
+        });
+        this.view = this.handle.createView();
+        gpu.resources.add(this);
+      }
+      /** Validate that the image can still be used for the requested operation. */
+      assertUsable(usage = 0) {
+        this.gpu.assertAlive();
+        if (this.disposed || (this.handle.usage & usage) !== usage) throw new Error("Texture is disposed or lacks required usage flags");
+      }
+      /** Upload texels with an explicit byte stride, preserving the selected texture format. */
+      fill(data, bytesPerRow) {
+        this.assertUsable(TEXTURE.COPY_DST);
+        this.gpu.device.queue.writeTexture({ texture: this.handle }, data, { bytesPerRow, rowsPerImage: this.height }, [this.width, this.height]);
+        return this;
+      }
+      /** Read uncompressed color texels, removing the 256-byte row padding used for GPU copies. */
+      async read() {
+        this.assertUsable(TEXTURE.COPY_SRC);
+        const match = /^(r|rg|rgba|bgra)(8|16|32)(unorm|snorm|uint|sint|float)(-srgb)?$/.exec(this.format);
+        if (!match) throw new Error(`Readback is not implemented for texture format ${this.format}`);
+        const components = match[1] === "r" ? 1 : match[1] === "rg" ? 2 : 4;
+        const rowBytes = this.width * components * Number(match[2]) / 8;
+        const stride = Math.ceil(rowBytes / 256) * 256;
+        const size = stride * this.height;
+        if (size > this.gpu.device.limits.maxBufferSize) throw new Error("Texture readback exceeds device buffer limit");
+        const staging = this.gpu.device.createBuffer({ size, usage: BUFFER.MAP_READ | BUFFER.COPY_DST });
+        try {
+          const commands = this.gpu.batch("Texture readback");
+          commands.encoder.copyTextureToBuffer({ texture: this.handle }, { buffer: staging, bytesPerRow: stride, rowsPerImage: this.height }, [this.width, this.height]);
+          commands.submit();
+          await staging.mapAsync(1);
+          const source = new Uint8Array(staging.getMappedRange());
+          const result = new Uint8Array(rowBytes * this.height);
+          for (let row = 0; row < this.height; row++) result.set(source.subarray(row * stride, row * stride + rowBytes), row * rowBytes);
+          return result;
+        } finally {
+          staging.destroy();
+        }
+      }
+      /** Release the texture; views must not be used after this call. */
+      dispose() {
+        if (!this.disposed) {
+          this.handle.destroy();
+          this.gpu.resources.delete(this);
+          this.disposed = true;
+        }
+      }
+    };
+    GPUImageSampler = class {
+      /** Infer the layout type from the sampler descriptor. */
+      constructor(gpu, options = {}) {
+        this.gpu = gpu;
+        this.handle = gpu.device.createSampler(options);
+        this.type = options.compare ? "comparison" : [options.minFilter, options.magFilter, options.mipmapFilter].includes("linear") || (options.maxAnisotropy ?? 1) > 1 ? "filtering" : "non-filtering";
+      }
+    };
+    GPUCommandBatch = class {
+      /** Create a command encoder without starting a pass. */
+      constructor(gpu, label) {
+        this.gpu = gpu;
+        this.submitted = false;
+        this.encoder = gpu.device.createCommandEncoder({ label });
+      }
+      /** Guard against mixing devices or adding commands after submission. */
+      assertOwner(gpu) {
+        gpu.assertAlive();
+        if (gpu !== this.gpu || this.submitted) throw new Error("Command batch belongs to another device or has already been submitted");
+      }
+      /** Submit once; completion can be awaited using gpu.done(). */
+      submit() {
+        this.assertOwner(this.gpu);
+        this.gpu.device.queue.submit([this.encoder.finish()]);
+        this.submitted = true;
+        return this;
+      }
+    };
+    GPUProgram = class {
+      /** Programs own only resources they create from raw data, never supplied resources. */
+      constructor(gpu, code) {
+        this.gpu = gpu;
+        this.code = code;
+        this.bindings = /* @__PURE__ */ new Map();
+        this.owned = /* @__PURE__ */ new Set();
+        this.version = 0;
+        this.disposed = false;
+      }
+      /** Reject operations on a disposed program or its disposed owner. */
+      assertAlive() {
+        this.gpu.assertAlive();
+        if (this.disposed) throw new Error("GPU program has been disposed");
+      }
+      /** Add or replace a named binding, allocating its index unless explicitly specified. */
+      bind(name, value, kind, options = {}, texture) {
+        this.assertAlive();
+        GPUStruct.identifier(name);
+        if (value.gpu !== this.gpu) throw new Error("Program resource belongs to another device");
+        const previous = this.bindings.get(name);
+        const group = options.group ?? previous?.group ?? 0;
+        let binding = options.binding ?? (previous?.group === group ? previous.binding : void 0);
+        if (!Number.isInteger(group) || group < 0 || group >= this.gpu.device.limits.maxBindGroups) throw new Error("Invalid bind group index");
+        if (binding === void 0) {
+          binding = 0;
+          while ([...this.bindings.values()].some((item) => item.name !== name && item.group === group && item.binding === binding)) binding++;
+        }
+        if (!Number.isInteger(binding) || binding < 0 || binding >= this.gpu.device.limits.maxBindingsPerBindGroup) throw new Error("Invalid binding index");
+        if ([...this.bindings.values()].some((item) => item.name !== name && item.group === group && item.binding === binding)) throw new Error("Duplicate GPU binding index");
+        this.bindings.set(name, { name, value, kind, group, binding, visibility: options.visibility ?? previous?.visibility, texture });
+        this.version++;
+        this.groupCache = void 0;
+        if (previous && previous.value !== value && previous.value instanceof GPUDataBuffer && ![...this.bindings.values()].some((item) => item.value === previous.value) && this.owned.delete(previous.value)) previous.value.dispose();
+        return this;
+      }
+      /** Bind read-only scalar data, uploading raw arrays automatically. */
+      read(name, data, options = {}) {
+        this.assertAlive();
+        const buffer = data instanceof GPUDataBuffer ? data : this.gpu.buffer(data, options);
+        try {
+          this.bind(name, buffer, "read", options);
+          if (!(data instanceof GPUDataBuffer)) this.owned.add(buffer);
+          return this;
+        } catch (error) {
+          if (!(data instanceof GPUDataBuffer)) buffer.dispose();
+          throw error;
+        }
+      }
+      /** Bind writable scalar data; omit size to match the first storage input. */
+      output(name, data, binding = {}) {
+        this.assertAlive();
+        if (data instanceof GPUDataBuffer) return this.bind(name, data, "write", binding);
+        const options = { ...data, ...binding };
+        const like = options.like ?? [...this.bindings.values()].find((item) => item.kind === "read" || item.kind === "write")?.value;
+        const length = options.length ?? like?.length;
+        if (length === void 0) throw new Error("Specify output length or bind an input first");
+        const buffer = this.gpu.buffer(length, { ...options, type: options.type ?? like?.type });
+        try {
+          this.bind(name, buffer, "write", options);
+          this.owned.add(buffer);
+          return this;
+        } catch (error) {
+          buffer.dispose();
+          throw error;
+        }
+      }
+      /** Infer structured parameters, or reuse an existing uniform resource. */
+      uniforms(name, values, options = {}) {
+        this.assertAlive();
+        const buffer = values instanceof GPUUniforms ? values : this.gpu.uniforms(values, options.schema, name);
+        try {
+          this.bind(name, buffer, "uniform", options);
+          if (!(values instanceof GPUUniforms)) this.owned.add(buffer);
+          return this;
+        } catch (error) {
+          if (!(values instanceof GPUUniforms)) buffer.dispose();
+          throw error;
+        }
+      }
+      /** Update a previously declared parameter structure without rebuilding its pipeline. */
+      setUniforms(name, values) {
+        const buffer = this.buffer(name);
+        if (!(buffer instanceof GPUUniforms)) throw new Error(`Not a uniform structure: ${name}`);
+        buffer.set(values);
+        return this;
+      }
+      /** Retrieve a resource for readback, reuse in another program or direct updates. */
+      buffer(name) {
+        this.assertAlive();
+        const value = this.bindings.get(name)?.value;
+        if (!(value instanceof GPUDataBuffer)) throw new Error(`Unknown buffer: ${name}`);
+        return value;
+      }
+      /** Bind a sampled or storage image; storage access defaults to write-only. */
+      texture(name, image, options = {}) {
+        return this.bind(name, image, options.storage ? "storageTexture" : "texture", options, options);
+      }
+      /** Bind a sampler, automatically creating it from options when omitted. */
+      sampler(name, sampler = {}, options = {}) {
+        return this.bind(name, sampler instanceof GPUImageSampler ? sampler : this.gpu.sampler(sampler), "sampler", options);
+      }
+      /** Generate WGSL declarations from binding metadata, with no source-code reflection. */
+      declarations() {
+        return [...this.bindings.values()].map((item) => {
+          const prefix = `@group(${item.group}) @binding(${item.binding})`;
+          if (item.kind === "uniform") {
+            const type = `Params_${item.name}`;
+            return `${item.value.structure.declaration(type)}
+${prefix} var<uniform> ${item.name}: ${type};`;
+          }
+          if (item.kind === "read" || item.kind === "write") return `${prefix} var<storage, ${item.kind === "read" ? "read" : "read_write"}> ${item.name}: array<${item.value.type}>;`;
+          if (item.kind === "sampler") return `${prefix} var ${item.name}: ${item.value.type === "comparison" ? "sampler_comparison" : "sampler"};`;
+          const image = item.value;
+          if (item.kind === "storageTexture") {
+            const access = item.texture?.access ?? "write-only";
+            return `${prefix} var ${item.name}: texture_storage_2d<${image.format}, ${access === "write-only" ? "write" : access === "read-only" ? "read" : "read_write"}>;`;
+          }
+          const sample = this.sampleType(item);
+          return `${prefix} var ${item.name}: ${sample === "depth" ? "texture_depth_2d" : `texture_2d<${sample === "sint" ? "i32" : sample === "uint" ? "u32" : "f32"}>`};`;
+        }).join("\n");
+      }
+      /** Infer texture sample type; 32-bit float textures default to unfilterable. */
+      sampleType(item) {
+        const format = item.value.format;
+        return item.texture?.sampleType ?? (format.startsWith("depth") ? "depth" : format.endsWith("sint") ? "sint" : format.endsWith("uint") ? "uint" : format.includes("32float") ? "unfilterable-float" : "float");
+      }
+      /** Build explicit layouts so unused declared resources remain valid bindings. */
+      layout(compute) {
+        const count = Math.max(-1, ...[...this.bindings.values()].map((item) => item.group)) + 1;
+        const layouts = [];
+        for (let group = 0; group < count; group++) {
+          const entries = [...this.bindings.values()].filter((item) => item.group === group).map((item) => {
+            const entry = { binding: item.binding, visibility: item.visibility ?? (compute ? STAGE.COMPUTE : item.kind === "write" || item.kind === "storageTexture" ? STAGE.FRAGMENT : STAGE.VERTEX | STAGE.FRAGMENT) };
+            if (item.kind === "uniform" || item.kind === "read" || item.kind === "write") entry.buffer = { type: item.kind === "uniform" ? "uniform" : item.kind === "read" ? "read-only-storage" : "storage" };
+            else if (item.kind === "sampler") entry.sampler = { type: item.value.type };
+            else if (item.kind === "storageTexture") entry.storageTexture = { access: item.texture?.access ?? "write-only", format: item.value.format, viewDimension: "2d" };
+            else entry.texture = { sampleType: this.sampleType(item), viewDimension: "2d" };
+            return entry;
+          });
+          layouts.push(this.gpu.device.createBindGroupLayout({ entries }));
+        }
+        return this.gpu.device.createPipelineLayout({ bindGroupLayouts: layouts });
+      }
+      /** Validate resources and reuse groups until a binding or pipeline changes. */
+      groups(pipeline) {
+        for (const item of this.bindings.values()) {
+          if (item.value instanceof GPUDataBuffer) {
+            item.value.assertUsable(item.kind === "uniform" ? BUFFER.UNIFORM : BUFFER.STORAGE);
+            const limit = item.kind === "uniform" ? this.gpu.device.limits.maxUniformBufferBindingSize : this.gpu.device.limits.maxStorageBufferBindingSize;
+            if (item.value.byteLength > limit) throw new Error(`Binding exceeds device size limit: ${item.name}`);
+          } else if (item.value instanceof GPUImage) item.value.assertUsable(item.kind === "storageTexture" ? TEXTURE.STORAGE : TEXTURE.BINDING);
+        }
+        if (this.groupCache?.pipeline === pipeline && this.groupCache.version === this.version) return this.groupCache.groups;
+        const count = Math.max(-1, ...[...this.bindings.values()].map((item) => item.group)) + 1;
+        const groups = [];
+        for (let group = 0; group < count; group++) {
+          const entries = [...this.bindings.values()].filter((item) => item.group === group).map((item) => ({
+            binding: item.binding,
+            resource: item.value instanceof GPUDataBuffer ? { buffer: item.value.handle } : item.value instanceof GPUImage ? item.value.view : item.value.handle
+          }));
+          groups.push(this.gpu.device.createBindGroup({ layout: pipeline.getBindGroupLayout(group), entries }));
+        }
+        this.groupCache = { pipeline, groups, version: this.version };
+        return groups;
+      }
+      /** Infer dispatch length only from storage resources, never from parameter buffers. */
+      dataLength() {
+        const buffer = [...this.bindings.values()].find((item) => item.kind === "read" || item.kind === "write")?.value;
+        if (!buffer) throw new Error("Specify dispatch dimensions or bind a storage buffer");
+        return buffer.length;
+      }
+      /** Release program-created buffers; borrowed resources stay alive for other programs. */
+      dispose() {
+        if (this.disposed) return;
+        for (const resource of this.owned) resource.dispose();
+        this.owned.clear();
+        this.bindings.clear();
+        this.groupCache = void 0;
+        this.gpu.programs.delete(this);
+        this.disposed = true;
+      }
+    };
+    GPUComputeProgram = class _GPUComputeProgram extends GPUProgram {
+      /** Default to 64 invocations along X, with explicit size and entry point overrides. */
+      constructor(gpu, code, options = {}) {
+        super(gpu, code);
+        this.options = options;
+        this.pipelineKey = "";
+        this.workgroupSize = _GPUComputeProgram.grid(options.workgroupSize ?? 64);
+        const limits = gpu.device.limits;
+        if (this.workgroupSize.some((value) => value < 1) || this.workgroupSize[0] > limits.maxComputeWorkgroupSizeX || this.workgroupSize[1] > limits.maxComputeWorkgroupSizeY || this.workgroupSize[2] > limits.maxComputeWorkgroupSizeZ || this.workgroupSize.reduce((a, b) => a * b, 1) > limits.maxComputeInvocationsPerWorkgroup) throw new Error("Workgroup size exceeds device limits");
+        if (options.entryPoint) GPUStruct.identifier(options.entryPoint);
+      }
+      /** Normalize logical invocation dimensions; zero-sized work is allowed. */
+      static grid(value) {
+        const grid = typeof value === "number" ? [value, 1, 1] : [...value];
+        if (!grid.every((item) => Number.isSafeInteger(item) && item >= 0)) throw new Error("GPU dimensions must be nonnegative integers");
+        return grid;
+      }
+      /** Return the complete generated source for inspection or diagnostics. */
+      source(size = this.dataLength()) {
+        if (this.options.source) return `${this.declarations()}
+${this.code}`;
+        const grid = _GPUComputeProgram.grid(size);
+        const bounds = this.options.boundsCheck === false ? "" : `if (id.x >= ${grid[0]}u || id.y >= ${grid[1]}u || id.z >= ${grid[2]}u) { return; }`;
+        return `${this.declarations()}
+@compute @workgroup_size(${this.workgroupSize.join(", ")})
+fn ${this.options.entryPoint ?? "main"}(@builtin(global_invocation_id) id: vec3<u32>) {
+${bounds}
+${this.code}
+}`;
+      }
+      /** Encode or submit a dispatch; dimensions count elements, not workgroups. */
+      async run(size = this.dataLength(), batch) {
+        this.assertAlive();
+        const grid = _GPUComputeProgram.grid(size);
+        if (grid.some((value) => value === 0)) return this;
+        const dispatch = grid.map((value, axis) => Math.ceil(value / this.workgroupSize[axis]));
+        if (dispatch.some((value) => value > this.gpu.device.limits.maxComputeWorkgroupsPerDimension)) throw new Error("Dispatch exceeds device limits; split the operation into batches");
+        const commands = batch ?? this.gpu.batch(this.options.label);
+        commands.assertOwner(this.gpu);
+        const key = `${this.version}/${grid.join(",")}`;
+        const version = this.version;
+        if (this.pipelineKey !== key || !this.pipeline) {
+          this.pipelineKey = key;
+          const layout = this.layout(true);
+          this.pipeline = this.gpu.shader(this.source(grid), this.options.label).then((module2) => this.gpu.device.createComputePipelineAsync({ label: this.options.label, layout, compute: { module: module2, entryPoint: this.options.entryPoint ?? "main", constants: this.options.constants } }));
+        }
+        const pipeline = await this.pipeline;
+        this.assertAlive();
+        commands.assertOwner(this.gpu);
+        if (version !== this.version) throw new Error("Bindings changed during pipeline preparation; await run before changing resources");
+        const groups = this.groups(pipeline);
+        const pass = commands.encoder.beginComputePass({ label: this.options.label });
+        pass.setPipeline(pipeline);
+        groups.forEach((group, index) => pass.setBindGroup(index, group));
+        pass.dispatchWorkgroups(dispatch[0], dispatch[1], dispatch[2]);
+        pass.end();
+        if (!batch) commands.submit();
+        return this;
+      }
+    };
+    GPURenderProgram = class extends GPUProgram {
+      /** Accept WGSL functions; fragmentMain and a fullscreen vertex are the defaults. */
+      constructor(gpu, code, options = {}) {
+        super(gpu, code);
+        this.options = options;
+        this.pipelineKey = "";
+        this.vertexBuffers = /* @__PURE__ */ new Map();
+        if (options.vertexEntry) GPUStruct.identifier(options.vertexEntry);
+        if (options.fragmentEntry) GPUStruct.identifier(options.fragmentEntry);
+      }
+      /** Bind a vertex buffer with either an explicit layout or an inferred packed vector. */
+      vertex(slot, buffer, options = {}) {
+        this.assertAlive();
+        buffer.assertUsable(BUFFER.VERTEX);
+        if (buffer.gpu !== this.gpu || !Number.isInteger(slot) || slot < 0 || slot >= this.gpu.device.limits.maxVertexBuffers) throw new Error("Invalid vertex buffer device or slot");
+        const components = options.components ?? 2;
+        const format = `${buffer.type === "f32" ? "float" : buffer.type === "i32" ? "sint" : "uint"}32${components === 1 ? "" : `x${components}`}`;
+        const layout = options.layout ?? { arrayStride: components * 4, attributes: [{ shaderLocation: options.location ?? slot, offset: 0, format }] };
+        if (layout.arrayStride <= 0 || buffer.length * 4 % layout.arrayStride) throw new Error("Vertex data must contain complete vertices");
+        this.vertexBuffers.set(slot, { buffer, layout, count: buffer.length * 4 / layout.arrayStride });
+        this.version++;
+        return this;
+      }
+      /** Use an unsigned 32-bit index array already allocated with INDEX usage. */
+      indices(buffer) {
+        this.assertAlive();
+        buffer.assertUsable(BUFFER.INDEX);
+        if (buffer.gpu !== this.gpu || buffer.type !== "u32") throw new Error("Index buffer must contain u32 values on this device");
+        this.indexBuffer = buffer;
+        this.version++;
+        return this;
+      }
+      /** Return generated declarations and, when needed, a procedural fullscreen vertex. */
+      source() {
+        const fullscreen = this.options.vertexEntry ? "" : `@vertex fn dntiFullscreenVertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+let p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+return vec4<f32>(p[index], 0.0, 1.0);
+}`;
+        return `${this.declarations()}
+${fullscreen}
+${this.code}`;
+      }
+      /** Draw inferred vertices, or specify a count, target, viewport and instances. */
+      async draw(count, options = {}, batch) {
+        this.assertAlive();
+        const target = options.target;
+        if (target) {
+          target.assertUsable(TEXTURE.ATTACHMENT);
+          if (target.gpu !== this.gpu) throw new Error("Render target belongs to another device");
+        }
+        if (!target && !this.gpu.context) throw new Error("Drawing requires a canvas or a target texture");
+        const instances = options.instances ?? 1;
+        const first = this.indexBuffer ? options.firstIndex ?? 0 : options.firstVertex ?? 0;
+        count ??= this.indexBuffer ? this.indexBuffer.length - first : (this.vertexBuffers.get(0)?.count ?? 3) - first;
+        if (![count, instances, first, options.firstInstance ?? 0].every((value) => Number.isSafeInteger(value) && value >= 0)) throw new Error("Invalid draw range");
+        if (!count || !instances) return this;
+        if (!Number.isSafeInteger(options.baseVertex ?? 0)) throw new Error("Invalid base vertex");
+        if (this.indexBuffer && first + count > this.indexBuffer.length) throw new Error("Draw exceeds index buffer length");
+        for (const vertex of this.vertexBuffers.values()) {
+          const needed = vertex.layout.stepMode === "instance" ? (options.firstInstance ?? 0) + instances : this.indexBuffer ? 0 : first + count;
+          if (needed > vertex.count) throw new Error("Draw exceeds vertex buffer length");
+        }
+        if (!this.options.vertexEntry && (first + count > 3 || this.indexBuffer)) throw new Error("The default fullscreen vertex draws at most three non-indexed vertices");
+        const commands = batch ?? this.gpu.batch(this.options.label);
+        commands.assertOwner(this.gpu);
+        const format = target?.format ?? this.gpu.format;
+        const key = `${this.version}/${format}`;
+        const version = this.version;
+        if (this.pipelineKey !== key || !this.pipeline) {
+          this.pipelineKey = key;
+          const slots = Math.max(-1, ...this.vertexBuffers.keys()) + 1;
+          const buffers = Array.from({ length: slots }, (_, slot) => this.vertexBuffers.get(slot)?.layout ?? null);
+          const layout = this.layout(false);
+          const primitive = { topology: "triangle-list", ...this.options.primitive };
+          if (this.indexBuffer && (primitive.topology === "triangle-strip" || primitive.topology === "line-strip")) {
+            primitive.stripIndexFormat ??= "uint32";
+            if (primitive.stripIndexFormat !== "uint32") throw new Error("Index buffers in this API require uint32 stripIndexFormat");
+          }
+          this.pipeline = this.gpu.shader(this.source(), this.options.label).then((module2) => this.gpu.device.createRenderPipelineAsync({
+            label: this.options.label,
+            layout,
+            vertex: { module: module2, entryPoint: this.options.vertexEntry ?? "dntiFullscreenVertex", buffers, constants: this.options.constants },
+            fragment: { module: module2, entryPoint: this.options.fragmentEntry ?? "fragmentMain", constants: this.options.constants, targets: [{ format, blend: this.options.blend }] },
+            primitive
+          }));
+        }
+        const pipeline = await this.pipeline;
+        this.assertAlive();
+        commands.assertOwner(this.gpu);
+        if (version !== this.version) throw new Error("Bindings changed during pipeline preparation; await draw before changing resources");
+        for (const vertex of this.vertexBuffers.values()) vertex.buffer.assertUsable(BUFFER.VERTEX);
+        this.indexBuffer?.assertUsable(BUFFER.INDEX);
+        const groups = this.groups(pipeline);
+        const pass = commands.encoder.beginRenderPass({ label: this.options.label, colorAttachments: [{
+          view: target?.view ?? this.gpu.context.getCurrentTexture().createView(),
+          clearValue: options.clear ?? [0, 0, 0, 1],
+          loadOp: options.load ? "load" : "clear",
+          storeOp: "store"
+        }] });
+        pass.setPipeline(pipeline);
+        groups.forEach((group, index) => pass.setBindGroup(index, group));
+        this.vertexBuffers.forEach((vertex, slot) => pass.setVertexBuffer(slot, vertex.buffer.handle));
+        if (options.viewport) pass.setViewport(...options.viewport, 0, 1);
+        if (this.indexBuffer) {
+          pass.setIndexBuffer(this.indexBuffer.handle, "uint32");
+          pass.drawIndexed(count, instances, first, options.baseVertex ?? 0, options.firstInstance ?? 0);
+        } else pass.draw(count, instances, first, options.firstInstance ?? 0);
+        pass.end();
+        if (!batch) commands.submit();
+        return this;
+      }
+    };
+  }
+});
+
+// src/dependencies/Code/WebGPU/WGSLPrograms.ts
+function bind(program, bindings, reserved = []) {
+  const names = new Set(reserved);
+  for (const [name, value] of Object.entries(bindings.reads ?? {})) {
+    if (names.has(name)) throw new Error(`Duplicate WGSL resource: ${name}`);
+    names.add(name);
+    program.read(name, value);
+  }
+  for (const [name, value] of Object.entries(bindings.uniforms ?? {})) {
+    if (names.has(name)) throw new Error(`Duplicate WGSL resource: ${name}`);
+    names.add(name);
+    program.uniforms(name, value);
+  }
+}
+var WGSLCompute, WGSLRender;
+var init_WGSLPrograms = __esm({
+  "src/dependencies/Code/WebGPU/WGSLPrograms.ts"() {
+    init_webgpuMan();
+    WGSLCompute = class {
+      /** Construct bindings without executing the shader or reading its output. */
+      constructor(gpu, code, options, refresh) {
+        this.options = options;
+        this.refresh = refresh;
+        this.program = gpu.compute(code, options);
+        try {
+          if (options.input !== void 0) this.program.read("kernelInput", options.input);
+          bind(this.program, options, ["kernelInput", "kernelOutput"]);
+          this.program.output("kernelOutput", options.output ?? (typeof options.size === "number" ? { length: options.size } : void 0));
+          this.output = this.program.buffer("kernelOutput");
+          if (options.input instanceof GPUDataBuffer && options.input === this.output || Object.values(options.reads ?? {}).includes(this.output)) throw new Error("WGSL compute input and output must be separate buffers; use ping-pong");
+        } catch (error) {
+          this.program.dispose();
+          throw error;
+        }
+      }
+      /** Update referenced structures and dispatch; output remains on the GPU. */
+      async run(size = this.options.size ?? this.output.length) {
+        this.refresh();
+        if (typeof size === "number" && size > this.output.length) throw new Error("compute size exceeds output length");
+        if (!this.options.source && typeof size === "number" && this.options.input !== void 0 && size > this.program.buffer("kernelInput").length) throw new Error("compute size exceeds input length: kernelInput");
+        await this.program.run(size);
+        return this;
+      }
+      /** Release program-owned resources, preserving borrowed inputs, uniforms and outputs. */
+      dispose() {
+        this.program.dispose();
+      }
+    };
+    WGSLRender = class {
+      /** Create presentation using the compute device and named resources. */
+      constructor(gpu, code, options, refresh) {
+        this.gpu = gpu;
+        this.options = options;
+        this.refresh = refresh;
+        if (options.canvas) gpu.attachCanvas(options.canvas);
+        this.program = gpu.render(code, options);
+        try {
+          bind(this.program, options);
+        } catch (error) {
+          this.program.dispose();
+          throw error;
+        }
+      }
+      /** Update referenced structures, select this canvas and submit a draw. */
+      async draw(count = this.options.count, options = this.options.draw ?? {}) {
+        this.refresh();
+        if (this.options.canvas && this.gpu.canvas !== this.options.canvas) this.gpu.attachCanvas(this.options.canvas);
+        await this.program.draw(count, options);
+        return this;
+      }
+      /** Release this render program without destroying buffers supplied by compute. */
+      dispose() {
+        this.program.dispose();
+      }
+    };
+  }
+});
+
+// src/dependencies/Code/WebGPU/GPUKernel.ts
+var EnumParameter, GPUKernel, GPUCalculation;
+var init_GPUKernel = __esm({
+  "src/dependencies/Code/WebGPU/GPUKernel.ts"() {
+    init_webgpuMan();
+    EnumParameter = class {
+      constructor(values, fallback = false) {
+        this.values = values;
+        this.fallback = fallback;
+      }
+      /** Unknown strings use the fallback; already encoded values can be passed explicitly. */
+      encode(value) {
+        if (typeof value === "number" || typeof value === "boolean") return value;
+        return typeof value === "string" && Object.prototype.hasOwnProperty.call(this.values, value) ? this.values[value] : this.fallback;
+      }
+    };
+    GPUKernel = class {
+      constructor(runtime, definition, scope) {
+        this.runtime = runtime;
+        this.definition = definition;
+        this.scope = scope;
+        this.calculations = /* @__PURE__ */ new Map();
+        this.extras = () => ({});
+        this.disposed = false;
+      }
+      /** Supply defaults such as time; per-invocation overrides have higher priority. */
+      uniforms(values) {
+        this.extras = values;
+        return this;
+      }
+      /** Refresh the lexical scope when an inline definition is reused from another invocation. */
+      bindScope(scope) {
+        this.scope = scope;
+        return this;
+      }
+      /** Resolve only captured values, converting enum arguments before uploading them. */
+      values(overrides) {
+        const defaults = { ...this.scope(), ...this.extras() };
+        const known = /* @__PURE__ */ new Set([...this.definition.parameters.map((parameter) => parameter.name), ...this.definition.compiled.captures.map((capture) => capture.path)]);
+        for (const key of Object.keys(overrides)) if (!known.has(key)) throw new Error(`Unknown kernel parameter: ${key}`);
+        for (const [name, value] of Object.entries(overrides)) defaults[name] = value;
+        for (const parameter of this.definition.parameters) {
+          if (defaults[parameter.name] === void 0 && parameter.default !== void 0) defaults[parameter.name] = parameter.default;
+          if (parameter.choice) defaults[parameter.name] = new EnumParameter(parameter.choice.values, parameter.choice.fallback).encode(defaults[parameter.name]);
+        }
+        return defaults;
+      }
+      /** Retrieve a reusable calculation with its own output and serialized execution. */
+      calculation(slot = "default") {
+        if (this.disposed) throw new Error("GPU kernel has been disposed");
+        let calculation = this.calculations.get(slot);
+        if (!calculation) {
+          calculation = new GPUCalculation(this);
+          this.calculations.set(slot, calculation);
+        }
+        return calculation;
+      }
+      /** Compute over the first declared array, returning GPU data rather than CPU values. */
+      compute(input, overrides = {}, slot = "default") {
+        const array = this.definition.parameters.find((parameter) => parameter.array)?.name;
+        if (input !== void 0 && !array) throw new Error("compute input requires an array parameter in create wgsl");
+        if (array && input !== void 0 && Object.prototype.hasOwnProperty.call(overrides, array)) throw new Error(`Input and override both specify ${array}`);
+        return this.calculation(slot).run({ ...overrides, ...array && input !== void 0 ? { [array]: input } : {} });
+      }
+      /** Bind scalar, array and enum arguments in declaration order. */
+      calculate(argumentsList, slot = "default") {
+        if (argumentsList.length > this.definition.parameters.length) throw new Error("Too many calculate arguments");
+        return this.calculation(slot).run(Object.fromEntries(argumentsList.map((value, index) => [this.definition.parameters[index].name, value])));
+      }
+      /** Explicitly release a slot before changing its data shape; old results then become invalid. */
+      reset(slot = "default") {
+        this.calculations.get(slot)?.dispose();
+        this.calculations.delete(slot);
+        return this;
+      }
+      /** Release this program's calculations without destroying externally provided inputs. */
+      dispose() {
+        for (const calculation of this.calculations.values()) calculation.dispose();
+        this.calculations.clear();
+        this.disposed = true;
+      }
+    };
+    GPUCalculation = class {
+      constructor(kernel) {
+        this.kernel = kernel;
+        this.current = {};
+        this.tail = Promise.resolve();
+        this.disposed = false;
+      }
+      /** Serialize updates so overlapping calls cannot overwrite parameters of an in-flight preparation. */
+      run(overrides = {}) {
+        const operation = this.tail.catch(() => {
+        }).then(async () => {
+          if (this.disposed) throw new Error("GPU calculation has been disposed");
+          this.current = this.kernel.values(overrides);
+          const arrays = this.kernel.definition.compiled.captures.filter((capture) => capture.kind === "array");
+          const first = this.current[this.kernel.definition.parameters.find((parameter) => parameter.array)?.name ?? arrays[0]?.path];
+          const size = first instanceof GPUDataBuffer ? first.length : Array.isArray(first) || ArrayBuffer.isView(first) ? first.length : 1;
+          if (size > 16777216) throw new Error("Mathematical kernels currently use f32 indices; use explicit WGSL for more than 2**24 elements");
+          if (this.output && size !== this.output.length) throw new Error("Kernel input length changed; reset the calculation slot explicitly");
+          if (this.output && arrays.some((capture) => this.current[capture.path] === this.output)) throw new Error("Kernel input aliases its output; use another calculation slot or ping-pong buffers");
+          if (!this.fn) {
+            const gpu = await this.kernel.runtime.manager();
+            const output = gpu.buffer(size);
+            try {
+              this.fn = await this.kernel.runtime.create(this.kernel.definition.compiled, () => this.current, { output, label: this.kernel.definition.label });
+              if (this.disposed) {
+                this.fn.dispose();
+                throw new Error("GPU calculation was disposed during preparation");
+              }
+              this.output = output;
+            } catch (error) {
+              output.dispose();
+              throw error;
+            }
+          }
+          await this.fn.run(size);
+          return this.output;
+        });
+        this.tail = operation;
+        return operation;
+      }
+      /** Explicit readback of this calculation's latest output. */
+      async read() {
+        await this.tail;
+        if (!this.output) throw new Error("Run the calculation before reading");
+        return this.output.read();
+      }
+      /** Release output and function; borrowed input buffers are preserved. */
+      dispose() {
+        this.disposed = true;
+        this.fn?.dispose();
+        this.output?.dispose();
+      }
+    };
+  }
+});
+
+// src/dependencies/Code/WebGPU/WGSLSource.ts
+var WGSLSource;
+var init_WGSLSource = __esm({
+  "src/dependencies/Code/WebGPU/WGSLSource.ts"() {
+    WGSLSource = class {
+      /** Retain the source and diagnostic label without guessing whether a string is code. */
+      constructor(text, label = "inline WGSL") {
+        this.text = text;
+        this.label = label;
+        if (typeof text !== "string") throw new Error("WGSL source must be text");
+        Object.freeze(this);
+      }
+      /** Return the original shader for inspection/export. */
+      toString() {
+        return this.text;
+      }
+    };
+  }
+});
+
+// src/dependencies/Code/WebGPU/ComputeRuntime.ts
+var ComputeRuntime_exports = {};
+__export(ComputeRuntime_exports, {
+  ComputeFunction: () => ComputeFunction,
+  ComputeRuntime: () => ComputeRuntime,
+  detectUse: () => detectUse5,
+  runtimeFeature: () => runtimeFeature5
+});
+var ComputeFunction, ComputeRuntime, runtimeFeature5, detectUse5;
+var init_ComputeRuntime = __esm({
+  "src/dependencies/Code/WebGPU/ComputeRuntime.ts"() {
+    init_webgpuMan();
+    init_webgpuMan();
+    init_WGSLPrograms();
+    init_GPUKernel();
+    init_WGSLSource();
+    ComputeFunction = class {
+      /** Create the program, infer its output size and capture only referenced variables. */
+      constructor(gpu, compiled, scope, options = {}) {
+        this.gpu = gpu;
+        this.compiled = compiled;
+        this.scope = scope;
+        this.options = options;
+        this.arrays = /* @__PURE__ */ new Map();
+        this.external = /* @__PURE__ */ new Set();
+        const workgroup = options.workgroupSize ?? 64;
+        const argumentsWGSL = compiled.arguments.map((argument) => argument === "value" && options.input ? "f32(kernelInput[id.x])" : "f32(id.x)");
+        const code = `${compiled.wgsl}
+@compute @workgroup_size(${workgroup})
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+if (id.x >= kernelDispatch.count || id.x >= arrayLength(&kernelOutput)) { return; }
+${options.input ? "if (id.x >= arrayLength(&kernelInput)) { return; }" : ""}
+kernelOutput[id.x] = kernelFunction(${argumentsWGSL.join(", ")});
+}`;
+        this.program = gpu.compute(code, { source: true, workgroupSize: workgroup, label: options.label });
+        try {
+          const values = scope();
+          if (options.input) this.array("kernelInput", options.input());
+          for (const capture of compiled.captures) if (capture.kind === "array") this.array(capture.name, values[capture.path]);
+          const inferred = options.input ? this.program.buffer("kernelInput").length : this.arrays.values().next().value?.length ?? 1;
+          this.program.output("kernelOutput", options.output ?? { length: options.size ?? inferred, type: "f32" });
+          this.output = this.program.buffer("kernelOutput");
+          if (this.output.type !== "f32") throw new Error("Computed functions currently produce f32 arrays");
+          this.program.uniforms("kernelDispatch", { count: this.output.length }, { schema: { count: "u32" } });
+          const uniforms = this.parameters(values);
+          if (Object.keys(uniforms).length) this.program.uniforms("kernelParams", uniforms, { schema: Object.fromEntries(compiled.captures.filter((capture) => capture.type && capture.kind === "scalar").map((capture) => [capture.name, capture.type])) });
+        } catch (error) {
+          this.program.dispose();
+          throw error;
+        }
+      }
+      /** Bind a captured array once, or upload its latest contents within the existing capacity. */
+      array(name, value) {
+        if (!(value instanceof GPUDataBuffer) && !Array.isArray(value) && !(value instanceof Float32Array) && !(value instanceof Int32Array) && !(value instanceof Uint32Array)) throw new Error(`compute expects an array or GPU buffer for ${name}`);
+        const current = this.arrays.get(name);
+        if (!current) {
+          this.program.read(name, value);
+          this.arrays.set(name, this.program.buffer(name));
+          if (value instanceof GPUDataBuffer) this.external.add(name);
+        } else if (this.external.has(name)) {
+          if (!(value instanceof GPUDataBuffer) || value.length !== current.length || value.type !== current.type) throw new Error(`Captured GPU buffer ${name} changed shape or type; create a new compute function`);
+          if (value !== current) {
+            this.program.read(name, value);
+            this.arrays.set(name, value);
+          }
+          value.assertUsable();
+        } else {
+          if (value instanceof GPUDataBuffer || value.length !== current.length) throw new Error(`Captured array ${name} changed length; create a new compute function`);
+          current.fill(value);
+        }
+      }
+      /** Keep numeric/boolean captures in a uniform structure; object fields are individual captures. */
+      parameters(values) {
+        const params = {};
+        for (const capture of this.compiled.captures) {
+          if (capture.kind !== "scalar") continue;
+          const value = values[capture.path];
+          if (typeof value !== "number" && typeof value !== "boolean") throw new Error(`compute expects a number or boolean for ${capture.path}`);
+          params[capture.name] = value;
+        }
+        return params;
+      }
+      /** Refresh captures and submit the function; no result is implicitly copied back to CPU. */
+      async run(size = this.options.size ?? this.output.length) {
+        const values = this.scope();
+        if (this.options.input) this.array("kernelInput", this.options.input());
+        for (const capture of this.compiled.captures) if (capture.kind === "array") this.array(capture.name, values[capture.path]);
+        const params = this.parameters(values);
+        if (Object.keys(params).length) this.program.setUniforms("kernelParams", params);
+        if (!Number.isSafeInteger(size) || size < 0 || size > this.output.length) throw new Error("compute size must fit the output length");
+        this.program.setUniforms("kernelDispatch", { count: size });
+        await this.program.run(size);
+        return this;
+      }
+      /** Release resources created by this function, preserving explicitly supplied buffers. */
+      dispose() {
+        this.program.dispose();
+      }
+    };
+    ComputeRuntime = class {
+      /** Supply a manager explicitly for Node.js or reuse automatic browser initialization. */
+      constructor(gpu, loadSource = async (path) => {
+        const response = await fetch(path);
+        if (!response.ok) throw new Error(`Cannot load WGSL ${path}: HTTP ${response.status}`);
+        return response.text();
+      }) {
+        this.loadSource = loadSource;
+        this.disposed = false;
+        this.structures = /* @__PURE__ */ new WeakMap();
+        this.kernels = /* @__PURE__ */ new Map();
+        this.ownsManager = !gpu;
+        if (gpu) this.gpu = Promise.resolve(gpu);
+      }
+      /** Obtain the single device shared by structures, compute and render in this document. */
+      async manager() {
+        if (this.disposed) throw new Error("Compute runtime has been disposed");
+        this.gpu ??= WebGPUMan.create();
+        return this.gpu;
+      }
+      /** Define a mathematical program once; repeated inline calculations reuse their named instance. */
+      kernel(id2, definition, scope) {
+        if (this.disposed) throw new Error("Compute runtime has been disposed");
+        let kernel = this.kernels.get(id2);
+        if (!kernel) {
+          kernel = new GPUKernel(this, definition, scope);
+          this.kernels.set(id2, kernel);
+        } else kernel.bindScope(scope);
+        return kernel;
+      }
+      /** Select the mathematical program used by the short compute expression. */
+      use(kernel) {
+        if (kernel.runtime !== this) throw new Error("Kernel belongs to another runtime");
+        this.activeKernel = kernel;
+        return this;
+      }
+      /** Execute the selected program, preserving the result buffer of each destination slot. */
+      compute(input, overrides = {}, slot = "default") {
+        if (!this.activeKernel) throw new Error("Select a mathematical program with use before compute");
+        return this.activeKernel.compute(input, overrides, slot);
+      }
+      /** Define a flat structure from object/class fields or DSL expressions, retaining a getter for updates. */
+      async uniforms(values, schema = {}) {
+        const fields = () => Object.fromEntries(Object.entries(values()).filter(([, value]) => typeof value !== "function"));
+        const uniforms = (await this.manager()).uniforms(fields(), schema);
+        this.structures.set(uniforms, fields);
+        return uniforms;
+      }
+      /** Refresh only the structures referenced by the program being executed. */
+      refresh(bindings) {
+        for (const value of new Set(Object.values(bindings.uniforms ?? {}))) {
+          if (!(value instanceof GPUUniforms)) continue;
+          const getter = this.structures.get(value);
+          if (getter) value.set(getter());
+        }
+      }
+      /** Load WGSL from a file or use inline source; Node can inject fs.readFile as the loader. */
+      async code(source) {
+        if (source.file !== void 0 === (source.wgsl !== void 0)) throw new Error("Specify exactly one WGSL file or inline wgsl source");
+        const value = source.file ?? source.wgsl;
+        if (value instanceof WGSLSource) return value.text;
+        if (typeof value !== "string") throw new Error("Shader source must be a path, string or wgsl value");
+        return source.file !== void 0 ? this.loadSource(value) : value;
+      }
+      /** Prepare a WGSL compute program sharing the same buffers as translated functions. */
+      async fromWGSL(source, options = {}) {
+        const value = source.file ?? source.wgsl;
+        return new WGSLCompute(await this.manager(), await this.code(source), { label: value instanceof WGSLSource ? value.label : source.file, ...options }, () => this.refresh(options));
+      }
+      /** Prepare a WGSL renderer; no readback is performed to display compute output. */
+      async render(source, options = {}) {
+        const value = source.file ?? source.wgsl;
+        return new WGSLRender(await this.manager(), await this.code(source), { label: value instanceof WGSLSource ? value.label : source.file, ...options }, () => this.refresh(options));
+      }
+      /** Construct a compiled compute function without compiling TypeScript in the browser. */
+      async create(compiled, scope, options = {}) {
+        return new ComputeFunction(await this.manager(), compiled, scope, options);
+      }
+      /** Release this runtime's automatically created manager when the document is no longer used. */
+      async dispose() {
+        this.disposed = true;
+        for (const kernel of this.kernels.values()) kernel.dispose();
+        this.kernels.clear();
+        this.activeKernel = void 0;
+        if (this.ownsManager && this.gpu) (await this.gpu).dispose();
+      }
+    };
+    runtimeFeature5 = {
+      imports: ['import { ComputeRuntime } from "/Code/WebGPU/ComputeRuntime.js";', 'import { wgsl } from "/Code/WebGPU/WGSLSource.js";', 'import { randomInt, clamp, mix, GPUFlow, GPUResults, LiveControls } from "/Code/WebGPU/GPUHelpers.js";'],
+      setup: () => ["const computeRuntime = new ComputeRuntime();"]
+    };
+    detectUse5 = ({ source }) => /^\s*(?:(?:compute|renderGPU)(?:\s+[A-Za-z_]\w*)?\s*\{|gpuStruct\s+[A-Za-z_]\w*\s+(?:\{|from\b)|(?:let\s+|const\s+|var\s+)?[A-Za-z_]\w*\s*=\s*(?:calculate|compute)\b)/m.test(source) || /\bcreate\s+wgsl\b|\b(?:GPUFlow|GPUResults|LiveControls)\b/.test(source) || /\bwgsl\s*\(/.test(source) || /\bcomputeRuntime\.(?:create|fromWGSL|render|kernel|manager|compute|use)\s*\(/.test(source) || /^\s*(?:(?:let|const|var)\s+)?[A-Za-z_]\w*\s*=\s*(?:randomInt|clamp|mix)\s*\(/m.test(source);
+  }
+});
+
 // src/dependencies/Code/WebGL/parser/registry-entry.ts
 var registry_entry_exports = {};
 __export(registry_entry_exports, {
@@ -747,6 +2229,1841 @@ function analyzeToggleLines(source) {
   }
   return { choices, output: output.join("\n") };
 }
+
+// src/dependencies/Code/WebGPU/ComputeFunctionCompiler.ts
+var ComputeFunctionCompiler = class {
+  /** Receive the compiler API from Node rather than importing it into browser bundles. */
+  constructor(ts) {
+    this.ts = ts;
+  }
+  /** Translate a function or string expression, preserving its external dependencies. */
+  compile(source) {
+    const ts = this.ts;
+    let text = typeof source === "function" ? source.toString() : source.trim();
+    let file = ts.createSourceFile("compute.ts", `const callback = (${text});`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    let expression = file.statements[0]?.declarationList?.declarations[0]?.initializer;
+    while (expression && ts.isParenthesizedExpression(expression)) expression = expression.expression;
+    if (expression && (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression))) return this.compile(expression.text);
+    if (!expression || !(ts.isArrowFunction(expression) || ts.isFunctionExpression(expression))) {
+      text = `(value, index) => (${text})`;
+      file = ts.createSourceFile("compute.ts", `const callback = ${text};`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+      expression = file.statements[0].declarationList.declarations[0].initializer;
+    }
+    const diagnostics = file.parseDiagnostics;
+    if (diagnostics.length) throw new Error(`compute: ${ts.flattenDiagnosticMessageText(diagnostics[0].messageText, " ")}`);
+    if (!expression || !(ts.isArrowFunction(expression) || ts.isFunctionExpression(expression))) throw new Error("compute requires a numeric function or expression");
+    if (expression.parameters.length > 2 || expression.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword) || ts.isFunctionExpression(expression) && expression.asteriskToken) throw new Error("compute supports synchronous functions with value and optional index parameters");
+    const captures = [];
+    const scopes = [/* @__PURE__ */ new Map()];
+    const math = /* @__PURE__ */ new Set(["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "log", "log2", "sqrt", "abs", "floor", "ceil", "round", "trunc", "min", "max", "pow", "clamp", "mix"]);
+    const fail = (node) => {
+      throw new Error(`compute does not support: ${node.getText(file)}`);
+    };
+    const lookup = (name) => {
+      for (let i = scopes.length - 1; i >= 0; i--) if (scopes[i].has(name)) return scopes[i].get(name);
+      return void 0;
+    };
+    const capture = (path2, kind) => {
+      const existing = captures.find((item2) => item2.path === path2);
+      if (existing && existing.kind !== kind) throw new Error(`compute uses ${path2} both as a scalar and an array`);
+      if (existing) return existing;
+      const item = { path: path2, kind, name: `global${captures.length}` };
+      captures.push(item);
+      return item;
+    };
+    const path = (node) => {
+      if (ts.isIdentifier(node)) return lookup(node.text) ? void 0 : node.text;
+      if (ts.isPropertyAccessExpression(node)) {
+        const base = path(node.expression);
+        return base ? `${base}.${node.name.text}` : void 0;
+      }
+      return void 0;
+    };
+    const number = (value) => value.kind === "bool" ? `select(0.0, 1.0, ${value.code})` : value.code;
+    const boolean = (value) => value.kind === "bool" ? value.code : `(${value.code} != 0.0)`;
+    const expr = (node) => {
+      if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) return expr(node.expression);
+      if (ts.isNumericLiteral(node)) return { code: `${Number(node.text).toExponential()}`, kind: "number" };
+      if (node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword) return { code: node.kind === ts.SyntaxKind.TrueKeyword ? "true" : "false", kind: "bool" };
+      if (ts.isIdentifier(node)) {
+        const kind = lookup(node.text);
+        if (kind) return { code: node.text, kind };
+        if (node.text === "PI") return { code: "3.141592653589793", kind: "number" };
+        const item = capture(node.text, "scalar");
+        return { code: `f32(kernelParams.${item.name})`, kind: "number" };
+      }
+      if (ts.isPropertyAccessExpression(node)) {
+        if (node.expression.getText(file) === "Math" && node.name.text === "PI") return { code: "3.141592653589793", kind: "number" };
+        if (node.expression.getText(file) === "Math" && node.name.text === "E") return { code: "2.718281828459045", kind: "number" };
+        const parent = path(node.expression);
+        if (node.name.text === "length" && parent) return { code: `f32(arrayLength(&${capture(parent, "array").name}))`, kind: "number" };
+        const name = path(node);
+        if (name) return { code: `f32(kernelParams.${capture(name, "scalar").name})`, kind: "number" };
+        return fail(node);
+      }
+      if (ts.isElementAccessExpression(node)) {
+        const name = path(node.expression);
+        if (!name || !node.argumentExpression) return fail(node);
+        return { code: `f32(${capture(name, "array").name}[u32(${number(expr(node.argumentExpression))})])`, kind: "number" };
+      }
+      if (ts.isPrefixUnaryExpression(node)) {
+        const operand = expr(node.operand);
+        if (node.operator === ts.SyntaxKind.ExclamationToken) return { code: `!${boolean(operand)}`, kind: "bool" };
+        if (node.operator === ts.SyntaxKind.MinusToken) return { code: `(-${number(operand)})`, kind: "number" };
+        if (node.operator === ts.SyntaxKind.PlusToken) return { code: number(operand), kind: "number" };
+        return fail(node);
+      }
+      if (ts.isBinaryExpression(node)) {
+        const left = expr(node.left), right = expr(node.right);
+        const token = node.operatorToken.kind;
+        if (token === ts.SyntaxKind.AsteriskAsteriskToken) {
+          const exponent = ts.isNumericLiteral(node.right) ? Number(node.right.text) : void 0;
+          if (exponent !== void 0 && Number.isInteger(exponent) && exponent >= 0 && exponent <= 8) return { code: exponent === 0 ? "1.0" : `(${Array(exponent).fill(number(left)).join(" * ")})`, kind: "number" };
+          return { code: `pow(${number(left)}, ${number(right)})`, kind: "number" };
+        }
+        if (token === ts.SyntaxKind.AmpersandAmpersandToken || token === ts.SyntaxKind.BarBarToken) return { code: `(${boolean(left)} ${node.operatorToken.getText(file)} ${boolean(right)})`, kind: "bool" };
+        const operator = node.operatorToken.getText(file).replace("===", "==").replace("!==", "!=");
+        if (["<", "<=", ">", ">=", "==", "!="].includes(operator)) return { code: `(${number(left)} ${operator} ${number(right)})`, kind: "bool" };
+        if (["+", "-", "*", "/", "%"].includes(operator)) return { code: `(${number(left)} ${operator} ${number(right)})`, kind: "number" };
+        return fail(node);
+      }
+      if (ts.isConditionalExpression(node)) return { code: `select(${number(expr(node.whenFalse))}, ${number(expr(node.whenTrue))}, ${boolean(expr(node.condition))})`, kind: "number" };
+      if (ts.isCallExpression(node)) {
+        const name = ts.isIdentifier(node.expression) ? node.expression.text : ts.isPropertyAccessExpression(node.expression) && node.expression.expression.getText(file) === "Math" ? node.expression.name.text : "";
+        if (!math.has(name)) return fail(node);
+        const args = node.arguments.map((argument) => number(expr(argument)));
+        const expected = ["clamp", "mix"].includes(name) ? 3 : ["atan2", "pow"].includes(name) ? 2 : ["min", "max"].includes(name) ? void 0 : 1;
+        if (expected !== void 0 && args.length !== expected || expected === void 0 && args.length < 2) return fail(node);
+        const code = name === "round" ? `floor(${args[0]} + 0.5)` : ["min", "max"].includes(name) ? args.slice(1).reduce((left, right) => `${name}(${left}, ${right})`, args[0]) : `${name}(${args.join(", ")})`;
+        return { code, kind: "number" };
+      }
+      return fail(node);
+    };
+    const declaration = (list) => list.declarations.map((item) => {
+      if (!ts.isIdentifier(item.name) || !item.initializer || lookup(item.name.text)) return fail(item);
+      const value = expr(item.initializer);
+      scopes[scopes.length - 1].set(item.name.text, value.kind);
+      return `var ${item.name.text} = ${value.code};`;
+    }).join("\n");
+    const update = (node) => {
+      if ((ts.isPostfixUnaryExpression(node) || ts.isPrefixUnaryExpression(node)) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(node.operator)) {
+        if (!ts.isIdentifier(node.operand) || lookup(node.operand.text) !== "number") return fail(node);
+        return `${node.operand.text} ${node.operator === ts.SyntaxKind.PlusPlusToken ? "+=" : "-="} 1.0`;
+      }
+      if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left) && lookup(node.left.text)) {
+        const operator = node.operatorToken.getText(file);
+        if (["=", "+=", "-=", "*=", "/=", "%="].includes(operator)) {
+          const value = expr(node.right);
+          if (lookup(node.left.text) !== value.kind) return fail(node);
+          return `${node.left.text} ${operator} ${value.code}`;
+        }
+      }
+      return fail(node);
+    };
+    const block = (node) => {
+      scopes.push(/* @__PURE__ */ new Map());
+      const code = ts.isBlock(node) ? node.statements.map(statement).join("\n") : statement(node);
+      scopes.pop();
+      return `{
+${code}
+}`;
+    };
+    const statement = (node) => {
+      if (ts.isBlock(node)) return block(node);
+      if (ts.isVariableStatement(node)) return declaration(node.declarationList);
+      if (ts.isReturnStatement(node) && node.expression) return `return ${number(expr(node.expression))};`;
+      if (ts.isIfStatement(node)) return `if (${boolean(expr(node.expression))}) ${block(node.thenStatement)}${node.elseStatement ? ` else ${block(node.elseStatement)}` : ""}`;
+      if (ts.isWhileStatement(node)) return `while (${boolean(expr(node.expression))}) ${block(node.statement)}`;
+      if (ts.isForStatement(node)) {
+        scopes.push(/* @__PURE__ */ new Map());
+        const initial = !node.initializer ? "" : ts.isVariableDeclarationList(node.initializer) ? declaration(node.initializer).replace(/;$/, "") : update(node.initializer);
+        if (initial.includes("\n")) return fail(node);
+        const code = `for (${initial}; ${node.condition ? boolean(expr(node.condition)) : "true"}; ${node.incrementor ? update(node.incrementor) : ""}) ${block(node.statement)}`;
+        scopes.pop();
+        return code;
+      }
+      if (ts.isExpressionStatement(node)) return `${update(node.expression)};`;
+      if (ts.isBreakStatement(node) && !node.label) return "break;";
+      if (ts.isContinueStatement(node) && !node.label) return "continue;";
+      if (ts.isEmptyStatement(node)) return "";
+      return fail(node);
+    };
+    const parameters = expression.parameters.map((parameter, index) => {
+      if (!ts.isIdentifier(parameter.name) || parameter.initializer || parameter.dotDotDotToken) return fail(parameter);
+      scopes[0].set(parameter.name.text, "number");
+      return { name: parameter.name.text, argument: index === 0 ? "value" : "index" };
+    });
+    const body = ts.isBlock(expression.body) ? expression.body.statements.map(statement).join("\n") : `return ${number(expr(expression.body))};`;
+    const argumentsWGSL = parameters.map((parameter) => `${parameter.name}: f32`).join(", ");
+    return { wgsl: `fn kernelFunction(${argumentsWGSL}) -> f32 {
+${body}
+}`, captures, arguments: parameters.map((parameter) => parameter.argument) };
+  }
+};
+
+// src/dependencies/Code/WebGL/parser/ComputeBlock.ts
+var ComputeBlock = class {
+  /** Remove TS comments while retaining newlines and quoted WGSL/string contents. */
+  static uncomment(text, ts) {
+    const characters = text.split("");
+    const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, text);
+    for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+      if (token !== ts.SyntaxKind.SingleLineCommentTrivia && token !== ts.SyntaxKind.MultiLineCommentTrivia) continue;
+      for (let i = scanner.getTokenPos(); i < scanner.getTextPos(); i++) if (characters[i] !== "\n" && characters[i] !== "\r") characters[i] = " ";
+    }
+    return characters.join("");
+  }
+  /** Read balanced braces with the TS scanner, ignoring braces inside strings and comments. */
+  static take(lines, start2, ts) {
+    const text = lines.slice(start2).join("\n");
+    const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, text);
+    let depth = 0, first = -1;
+    for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+      if (token === ts.SyntaxKind.TemplateHead) throw new Error("compute strings must not contain template interpolation; reference globals in the function instead");
+      if (token === ts.SyntaxKind.OpenBraceToken) {
+        if (first < 0) first = scanner.getTextPos();
+        depth++;
+      }
+      if (token === ts.SyntaxKind.CloseBraceToken && --depth === 0) {
+        const close = scanner.getTokenPos();
+        const end = start2 + text.slice(0, scanner.getTextPos()).split("\n").length - 1;
+        const suffix = text.slice(scanner.getTextPos()).split("\n")[0].trim();
+        if (suffix && suffix !== ";") throw new Error("compute closing brace must end its line");
+        return { body: text.slice(first, close), end };
+      }
+    }
+    throw new Error("Unclosed compute block");
+  }
+  /** Preserve TS callbacks and keyed object literals instead of treating their braces as DSL interpolation. */
+  static functionDeclaration(lines, start2, ts) {
+    if (!/^\s*(?:let|var|const)\s+[A-Za-z_]\w*\s*=/.test(lines[start2])) return;
+    const helper = /=\s*new\s+(?:GPUFlow|LiveControls)\b/.test(lines[start2]);
+    if (!helper && !/=>|=\s*(?:function\b|\{)/.test(lines[start2])) return;
+    const text = lines.slice(start2).join("\n");
+    const file = ts.createSourceFile("function.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const statement = file.statements[0];
+    if (!statement || !ts.isVariableStatement(statement) || statement.declarationList.declarations.length !== 1) return;
+    const declaration = statement.declarationList.declarations[0];
+    if (!ts.isIdentifier(declaration.name) || !declaration.initializer) return;
+    let expression = declaration.initializer;
+    while (ts.isParenthesizedExpression(expression)) expression = expression.expression;
+    const object = ts.isObjectLiteralExpression(expression) && expression.properties.some((property) => ts.isPropertyAssignment(property));
+    if (!helper && !ts.isArrowFunction(expression) && !ts.isFunctionExpression(expression) && !object) return;
+    return { name: declaration.name.text, code: statement.getText(file), end: start2 + text.slice(0, statement.end).split("\n").length - 1 };
+  }
+  /** Preserve ordinary TS calls with inline callbacks rather than treating their bodies as DSL substitutions. */
+  static callbackCall(lines, start2, ts) {
+    if (!/=>/.test(lines[start2])) return;
+    const text = lines.slice(start2).join("\n").split(/\n\s*<(?:Pre\/?|Pos|Mid)>/)[0];
+    const file = ts.createSourceFile("callback-call.ts", text, ts.ScriptTarget.Latest, true);
+    const statement = file.statements[0];
+    if (!statement || !ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return;
+    const code = statement.getText(file);
+    const isolated = ts.createSourceFile("call.ts", code, ts.ScriptTarget.Latest, true);
+    if (isolated.parseDiagnostics.length) return;
+    return { code, end: start2 + text.slice(0, statement.end).split("\n").length - 1 };
+  }
+  /** Collect multiline options without confusing nested callbacks/objects with block options. */
+  static options(body, ts) {
+    const fields = {};
+    let key = "", value = [], depth = 0;
+    const flush = () => {
+      if (key) fields[key] = value.join("\n").trim().replace(/;$/, "");
+    };
+    for (const line of this.uncomment(body, ts).split("\n")) {
+      const property = depth === 0 ? /^\s*([A-Za-z_]\w*)\s*:\s*(.*)$/.exec(line) : null;
+      if (property) {
+        flush();
+        key = property[1];
+        value = [property[2]];
+        if (Object.prototype.hasOwnProperty.call(fields, key)) throw new Error(`Duplicate compute option: ${key}`);
+      } else if (key) value.push(line);
+      else if (line.trim() && !line.trim().startsWith("//")) throw new Error(`Expected a GPU block option: ${line}`);
+      const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, property ? property[2] : line);
+      for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+        if ([ts.SyntaxKind.OpenBraceToken, ts.SyntaxKind.OpenParenToken, ts.SyntaxKind.OpenBracketToken].includes(token)) depth++;
+        if ([ts.SyntaxKind.CloseBraceToken, ts.SyntaxKind.CloseParenToken, ts.SyntaxKind.CloseBracketToken].includes(token)) depth--;
+      }
+    }
+    flush();
+    return fields;
+  }
+  /** Emit structured uniforms with the same explicit field types used for binary packing and WGSL. */
+  static structure(header, body, declared, ts) {
+    const match = /^gpuStruct\s+([A-Za-z_]\w*)\s+(?:from\s+(.+)|\{)$/.exec(this.uncomment(header, ts).trim());
+    if (!match) throw new Error("Expected gpuStruct name { ... } or gpuStruct name from object");
+    const name = match[1];
+    const values = [], schema = {};
+    for (const line of this.uncomment(body ?? "", ts).split("\n")) {
+      if (!line.trim() || line.trim().startsWith("//")) continue;
+      const field = /^\s*([A-Za-z_]\w*)\s*:\s*(f32|i32|u32|vec[234]<(?:f32|i32|u32)>|mat4x4<f32>)\s*=\s*(.+?)\s*;?$/.exec(line);
+      if (!field) throw new Error(`Expected gpuStruct field: name: type = value; got ${line.trim()}`);
+      if (schema[field[1]]) throw new Error(`Duplicate GPU structure field: ${field[1]}`);
+      schema[field[1]] = field[2];
+      values.push(`${JSON.stringify(field[1])}: (${field[3].trim().replace(/;$/, "")})`);
+    }
+    if (!match[2] && !values.length) throw new Error("gpuStruct needs at least one field");
+    const getter = match[2] ? `(${match[2].replace(/;$/, "")})` : `({ ${values.join(", ")} })`;
+    const code = `${declared.has(name) ? name : `var ${name}`} = await computeRuntime.uniforms(() => ${getter}, ${JSON.stringify(schema)});`;
+    declared.add(name);
+    return [code];
+  }
+  /** Emit a WGSL compute or render block using shared buffers and structured uniforms. */
+  static wgsl(header, fields, declared) {
+    const render = header.startsWith("renderGPU");
+    const allowed = new Set(render ? ["wgsl", "file", "reads", "uniforms", "canvas", "count", "draw", "vertexEntry", "fragmentEntry", "primitive", "blend", "constants", "run"] : ["wgsl", "file", "reads", "uniforms", "input", "output", "size", "type", "workgroupSize", "source", "entryPoint", "constants", "run"]);
+    for (const key of Object.keys(fields)) if (!allowed.has(key)) throw new Error(`Unknown ${render ? "renderGPU" : "WGSL compute"} option: ${key}`);
+    if (Boolean(fields.file) === Boolean(fields.wgsl)) throw new Error("Specify exactly one WGSL file or inline wgsl source");
+    if (!render && fields.size && /^\s*\[/.test(fields.size)) throw new Error("DSL WGSL compute currently uses a scalar size; use the runtime API for multidimensional dispatch");
+    if (fields.run && !["true", "false"].includes(fields.run)) throw new Error("GPU block run must be true or false");
+    let name = /^(?:compute|renderGPU)\s+([A-Za-z_]\w*)\s*\{$/.exec(header)?.[1];
+    if (!name) {
+      const base = render ? "renderProgram" : "computeProgram";
+      name = base;
+      let index = 2;
+      while (declared.has(name)) name = `${base}${index++}`;
+    }
+    const output = fields.output;
+    if (output && (!/^[A-Za-z_]\w*$/.test(output) || output === name)) throw new Error("compute output needs a distinct buffer variable name");
+    const options = Object.entries(fields).filter(([key]) => !["file", "wgsl", "output", "type", "run"].includes(key)).map(([key, value]) => `${key}: (${value})`);
+    if (!render) {
+      if (output && declared.has(output)) {
+        if (fields.type) throw new Error("Existing output already defines its type");
+        options.push(`output: ${output}`);
+      } else if (fields.type || fields.size) {
+        options.push(`output: { ${fields.type ? `type: (${fields.type}), ` : ""}${fields.size ? `length: (${fields.size})` : ""} }`);
+      }
+    }
+    const shader = fields.file ? `file: (${fields.file})` : `wgsl: (${fields.wgsl})`;
+    const emitted = [`${declared.has(name) ? name : `var ${name}`} = await computeRuntime.${render ? "render" : "fromWGSL"}({ ${shader} }, { ${options.join(", ")} });`];
+    declared.add(name);
+    if (output) {
+      emitted.push(`${declared.has(output) ? output : `var ${output}`} = ${name}.output;`);
+      declared.add(output);
+    }
+    if (fields.run !== "false") emitted.push(`await ${name}.${render ? "draw" : "run"}();`);
+    return emitted;
+  }
+  /** Emit lexical getters for every free scalar/array referenced by the translated callback. */
+  static transpile(header, body, source, declared, ts) {
+    const fields = this.options(body, ts);
+    if (header.startsWith("renderGPU") || fields.file || fields.wgsl) return this.wgsl(header, fields, declared);
+    const allowed = /* @__PURE__ */ new Set(["function", "input", "output", "size", "workgroupSize", "run"]);
+    for (const name2 of Object.keys(fields)) if (!allowed.has(name2)) throw new Error(`Unknown compute option: ${name2}`);
+    if (!fields.function) throw new Error("compute requires function: a TypeScript function or string expression");
+    let callback = fields.function;
+    if (/^[A-Za-z_]\w*$/.test(callback)) {
+      const pattern = new RegExp(`^\\s*(?:let|var|const)\\s+${callback}\\s*=`, "m");
+      const match = pattern.exec(source);
+      if (!match) throw new Error(`compute function ${callback} must be defined in the DSL for this proof of concept`);
+      const file = ts.createSourceFile("callback.ts", source.slice(match.index), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+      const statement = file.statements[0];
+      callback = statement.declarationList.declarations[0].initializer.getText(file);
+    }
+    const compiled = new ComputeFunctionCompiler(ts).compile(callback);
+    const captures = compiled.captures.map((item) => `${JSON.stringify(item.path)}: ${item.path}`).join(", ");
+    let name = /^compute\s+([A-Za-z_]\w*)\s*\{$/.exec(header)?.[1];
+    if (!name) {
+      name = "computeProgram";
+      let index = 2;
+      while (declared.has(name)) name = `computeProgram${index++}`;
+    }
+    const options = [];
+    if (fields.input) options.push(`input: () => (${fields.input})`);
+    if (fields.size) options.push(`size: (${fields.size})`);
+    if (fields.workgroupSize) options.push(`workgroupSize: (${fields.workgroupSize})`);
+    const output = fields.output;
+    if (output && !/^[A-Za-z_]\w*$/.test(output)) throw new Error("compute output must be a buffer variable name");
+    if (output === name) throw new Error("compute program and output need different names");
+    if (output && declared.has(output)) options.push(`output: ${output}`);
+    const declaration = declared.has(name) ? name : `var ${name}`;
+    const emitted = [`${declaration} = await computeRuntime.create(${JSON.stringify(compiled)}, () => ({ ${captures} }), { ${options.join(", ")} });`];
+    declared.add(name);
+    if (output) {
+      emitted.push(`${declared.has(output) ? output : `var ${output}`} = ${name}.output;`);
+      declared.add(output);
+    }
+    if (fields.run && !["true", "false"].includes(fields.run)) throw new Error("compute run must be true or false");
+    if (fields.run !== "false") emitted.push(`await ${name}.run();`);
+    return emitted;
+  }
+};
+
+// src/dependencies/Code/WebGPU/MathKernelCompiler.ts
+var MathKernelCompiler = class {
+  constructor(ts) {
+    this.ts = ts;
+  }
+  /** Split a list without splitting commas inside arrays, strings, calls or choices. */
+  split(text) {
+    const scanner = this.ts.createScanner(this.ts.ScriptTarget.Latest, true, this.ts.LanguageVariant.Standard, text);
+    let depth = 0, start2 = 0;
+    const parts = [];
+    for (let token = scanner.scan(); token !== this.ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+      if ([this.ts.SyntaxKind.OpenParenToken, this.ts.SyntaxKind.OpenBracketToken, this.ts.SyntaxKind.OpenBraceToken].includes(token)) depth++;
+      if ([this.ts.SyntaxKind.CloseParenToken, this.ts.SyntaxKind.CloseBracketToken, this.ts.SyntaxKind.CloseBraceToken].includes(token)) depth--;
+      if (token === this.ts.SyntaxKind.CommaToken && depth === 0) {
+        parts.push(text.slice(start2, scanner.getTokenPos()).trim());
+        start2 = scanner.getTextPos();
+      }
+    }
+    const last = text.slice(start2).trim();
+    if (last) parts.push(last);
+    return parts;
+  }
+  /** Return a balanced leading argument list and the remaining expression. */
+  list(text, opening) {
+    text = text.trim();
+    if (!text.startsWith(opening)) throw new Error(`Expected ${opening} argument list`);
+    const scanner = this.ts.createScanner(this.ts.ScriptTarget.Latest, true, this.ts.LanguageVariant.Standard, text);
+    const open = opening === "(" ? this.ts.SyntaxKind.OpenParenToken : this.ts.SyntaxKind.OpenBracketToken;
+    const close = opening === "(" ? this.ts.SyntaxKind.CloseParenToken : this.ts.SyntaxKind.CloseBracketToken;
+    let depth = 0;
+    for (let token = scanner.scan(); token !== this.ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+      if (token === open) depth++;
+      if (token === close && --depth === 0) return { inside: text.slice(1, scanner.getTokenPos()), rest: text.slice(scanner.getTextPos()).trim() };
+    }
+    throw new Error("Unclosed mathematical argument list");
+  }
+  /** Read literal defaults only; never evaluate arbitrary Node/CPU code during compilation. */
+  literal(text) {
+    const file = this.ts.createSourceFile("literal.ts", `const value = ${text};`, this.ts.ScriptTarget.Latest, true);
+    const node = file.statements[0]?.declarationList?.declarations[0]?.initializer;
+    if (node && this.ts.isStringLiteral(node)) return node.text;
+    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text.trim()) && Number.isFinite(Number(text))) return Number(text);
+    if (text.trim() === "true" || text.trim() === "false") return text.trim() === "true";
+    throw new Error(`Mathematical defaults must be literals: ${text}`);
+  }
+  /** Encode tuple choices as boolean matches or numeric mappings with an optional final fallback. */
+  choice(text) {
+    const list = this.list(text, "(");
+    if (list.rest) throw new Error("Unexpected text after choice declaration");
+    const values = /* @__PURE__ */ Object.create(null);
+    let fallback = false;
+    let hasFallback = false;
+    const entries = this.split(list.inside);
+    for (const [index, entry] of entries.entries()) {
+      const mapping = /^((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))\s*:\s*(.+)$/.exec(entry);
+      const key = this.literal(mapping ? mapping[1] : entry);
+      if (typeof key !== "string") {
+        if (index !== entries.length - 1) throw new Error("Choice fallback must be the final value");
+        fallback = key;
+        hasFallback = true;
+        continue;
+      }
+      if (Object.prototype.hasOwnProperty.call(values, key)) throw new Error(`Duplicate choice: ${key}`);
+      const value = mapping ? this.literal(mapping[2]) : true;
+      if (typeof value === "string") throw new Error("GPU choice values must be numeric or boolean");
+      values[key] = value;
+    }
+    if (!Object.keys(values).length) throw new Error("A choice needs at least one string alternative");
+    if (Object.values(values).every((value) => typeof value === "number") && !hasFallback) fallback = 0;
+    if (new Set([...Object.values(values), fallback].map((value) => typeof value)).size > 1) throw new Error("Choice mappings and fallback must have the same numeric/boolean type");
+    return { values, fallback };
+  }
+  /** Translate the mathematical signature/body into the existing numeric AST compiler. */
+  compile(source, label) {
+    const signature = this.list(source, "(");
+    if (!signature.rest.startsWith("=>")) throw new Error("create wgsl requires an arrow function");
+    const parameters = [];
+    const types = /* @__PURE__ */ new Map();
+    let indexName = "i";
+    let hasIndex = false;
+    for (const entry of this.split(signature.inside)) {
+      const match = /^([A-Za-z_]\w*)\s*(?::\s*([A-Za-z_]\w*(?:\[\])?))?\s*(?:=\s*([\s\S]+))?$/.exec(entry);
+      if (!match) throw new Error(`Invalid mathematical parameter: ${entry}`);
+      const [, name, type, initial] = match;
+      if (name === "i" || name === "index") {
+        if (initial || type && !["int", "i32", "u32", "number"].includes(type)) throw new Error("Invocation index must be an integer without a default");
+        if (hasIndex) throw new Error("Only one invocation index is supported");
+        indexName = name;
+        hasIndex = true;
+        continue;
+      }
+      if (parameters.some((parameter2) => parameter2.name === name)) throw new Error(`Duplicate mathematical parameter: ${name}`);
+      if (type && !/^(?:f32|i32|u32|int|number|bool)(?:\[\])?$/.test(type)) throw new Error(`Unsupported mathematical parameter type: ${type}`);
+      const parameter = { name, ...type?.endsWith("[]") ? { array: true } : {} };
+      if (initial) {
+        if (initial.trim().startsWith("(")) parameter.choice = this.choice(initial);
+        else {
+          const value = this.literal(initial);
+          if (typeof value === "string") throw new Error("Use a choice declaration for strings");
+          parameter.default = value;
+        }
+      }
+      parameters.push(parameter);
+      if (type) types.set(name, type);
+    }
+    let body = signature.rest.slice(2).trim().replace(/;$/, "");
+    const conditional = /^IF\s+([A-Za-z_]\w*)\s+([\s\S]+?)\s+ELSE\s+([\s\S]+)$/.exec(body);
+    if (conditional) body = `(${conditional[1]} ? (${conditional[2]}) : (${conditional[3]}))`;
+    if (body.startsWith("{")) {
+      const file = this.ts.createSourceFile("body.ts", `const fn = () => ${body}`, this.ts.ScriptTarget.Latest, true);
+      const arrow = file.statements[0].declarationList.declarations[0].initializer;
+      if (this.ts.isBlock(arrow.body)) {
+        const last = arrow.body.statements[arrow.body.statements.length - 1];
+        if (last && this.ts.isExpressionStatement(last)) {
+          const relative = last.getStart(file) - arrow.body.getStart(file);
+          body = body.slice(0, relative) + "return " + body.slice(relative);
+        }
+      }
+    }
+    const compiled = new ComputeFunctionCompiler(this.ts).compile(`(${indexName}) => ${body}`);
+    for (const parameter of parameters) {
+      const capture = compiled.captures.find((item) => item.path === parameter.name);
+      if (capture?.kind === "array") parameter.array = true;
+      const type = types.get(parameter.name);
+      if (capture?.kind === "scalar" && ["f32", "i32", "u32", "int"].includes(type ?? "")) capture.type = type === "int" ? "i32" : type;
+    }
+    return { compiled, parameters, label };
+  }
+};
+
+// src/dependencies/Code/WebGL/parser/MathProgramBlock.ts
+var MathProgramBlock = class {
+  /** Recognize the mathematical body after optional comments, without confusing WebGL programs. */
+  static definition(body, ts) {
+    const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, body);
+    scanner.scan();
+    if (scanner.getTokenText() !== "create") return;
+    scanner.scan();
+    if (scanner.getTokenText() !== "wgsl") return;
+    return body.slice(scanner.getTextPos()).trim();
+  }
+  /** Generate lazy lexical getters; undeclared formal arguments are supplied at invocation. */
+  static scope(definition) {
+    const names = /* @__PURE__ */ new Set([...definition.compiled.captures.map((capture) => capture.path), ...definition.parameters.map((parameter) => parameter.name)]);
+    return `() => ({ ${[...names].map((name) => `${JSON.stringify(name)}: typeof ${name.split(".")[0]} !== "undefined" ? ${name} : undefined`).join(", ")} })`;
+  }
+  /** Create an unexecuted reusable program from a mathematical arrow expression. */
+  static program(header, body, declared, ts) {
+    const match = /^program\s+([A-Za-z_]\w*)(?:\s+("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))?\s*\{$/.exec(header);
+    if (!match) throw new Error('Expected program name ["source label"] { create wgsl (...) => ... }');
+    const math = this.definition(body, ts);
+    if (!math) throw new Error("A mathematical program needs one create wgsl expression");
+    const label = match[2] ? ts.createSourceFile("label.ts", `const label=${match[2]}`, ts.ScriptTarget.Latest, true).statements[0].declarationList.declarations[0].initializer : void 0;
+    const definition = new MathKernelCompiler(ts).compile(math, label?.text ?? match[1]);
+    const name = match[1];
+    if (declared.has(name)) throw new Error(`Mathematical program already declared: ${name}`);
+    declared.add(name);
+    return { name, code: [`var ${name} = computeRuntime.kernel(${JSON.stringify(`program:${name}`)}, ${JSON.stringify(definition)}, ${this.scope(definition)});`] };
+  }
+  /** Read named overrides, including shorthand names and expressions with nested commas. */
+  static overrides(text, ts) {
+    const values = [], seen = /* @__PURE__ */ new Set();
+    for (const entry of new MathKernelCompiler(ts).split(text)) {
+      if (!entry) continue;
+      const match = /^([A-Za-z_]\w*)(?:\s*=\s*([\s\S]+))?$/.exec(entry);
+      if (!match) throw new Error(`Expected parameter or parameter=value: ${entry}`);
+      if (seen.has(match[1])) throw new Error(`Duplicate mathematical override: ${match[1]}`);
+      seen.add(match[1]);
+      values.push(`${JSON.stringify(match[1])}: (${match[2] ?? match[1]})`);
+    }
+    return `{ ${values.join(", ")} }`;
+  }
+  /** Emit compute/calculate assignment expressions, keyed by destination for stable output reuse. */
+  static assignment(line, declared, ts, id2) {
+    const match = /^(?:(let|const|var)\s+)?([A-Za-z_]\w*)\s*=\s*(compute|calculate)\b\s*([\s\S]+)$/.exec(line);
+    if (!match) return;
+    const [, keyword, destination, kind, tail] = match;
+    const compiler = new MathKernelCompiler(ts);
+    const declaration = declared.has(destination) ? destination : `${keyword ?? "var"} ${destination}`;
+    declared.add(destination);
+    if (kind === "compute") {
+      const bracket = tail.startsWith("[") ? compiler.list(tail, "[") : void 0;
+      const list2 = bracket && bracket.rest && !bracket.rest.startsWith(".") ? bracket : { inside: "", rest: tail };
+      const overrides = this.overrides(list2.inside, ts);
+      return [`${declaration} = await computeRuntime.compute((${list2.rest.replace(/;$/, "") || "undefined"}), ${overrides}, ${JSON.stringify(destination)});`];
+    }
+    const list = compiler.list(tail, "[");
+    const definition = compiler.compile(list.rest);
+    return [`${declaration} = await computeRuntime.kernel(${JSON.stringify(`calculate:${id2}`)}, ${JSON.stringify(definition)}, ${this.scope(definition)}).calculate([${list.inside}], ${JSON.stringify(destination)});`];
+  }
+};
+
+// src/dependencies/Code/WebGL/parser/HtmlBlock.ts
+init_HtmlControls();
+var HtmlBlock = class {
+  /** Split ranges/bindings using the TS scanner so expressions and strings retain their delimiters. */
+  static split(text, separator, ts) {
+    const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, text);
+    let depth = 0, start2 = 0;
+    const result = [];
+    for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+      if ([ts.SyntaxKind.OpenBraceToken, ts.SyntaxKind.OpenParenToken, ts.SyntaxKind.OpenBracketToken].includes(token)) depth++;
+      if ([ts.SyntaxKind.CloseBraceToken, ts.SyntaxKind.CloseParenToken, ts.SyntaxKind.CloseBracketToken].includes(token)) depth--;
+      if (!depth && scanner.getTokenText() === separator) {
+        result.push(text.slice(start2, scanner.getTokenPos()).trim());
+        start2 = scanner.getTextPos();
+      }
+    }
+    result.push(text.slice(start2).trim());
+    return result;
+  }
+  /** Decode literal IDs/paths through the TS parser rather than evaluating user code. */
+  static literal(text, ts) {
+    const file = ts.createSourceFile("html-literal.ts", `const value=${text}`, ts.ScriptTarget.Latest, true);
+    const value = file.statements[0].declarationList.declarations[0].initializer;
+    if (!value || !ts.isStringLiteral(value)) throw new Error("HTML paths and control IDs must be string literals");
+    return value.text;
+  }
+  /** Read one control declaration, retaining expressions until runtime initialization. */
+  static control(line, ts) {
+    line = ComputeBlock.uncomment(line, ts).trim();
+    const match = /^(?:([A-Za-z_]\w*)\s*=\s*)?(Slider|NumberSelect|Select|Checkbox|Button|TextInput|Output)\s+("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')(.*)$/.exec(line.trim());
+    if (!match) return;
+    const kind = match[2], id2 = this.literal(match[3], ts);
+    if (!/^[A-Za-z_][\w-]*$/.test(id2)) throw new Error(`Invalid control ID: ${id2}`);
+    const name = match[1] ?? id2.replace(/-([A-Za-z0-9])/g, (_, letter) => letter.toUpperCase());
+    let argumentsText = match[4].trim().replace(/;$/, "");
+    const arrow = /\s*=>\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*$/.exec(argumentsText);
+    if (arrow) argumentsText = argumentsText.slice(0, arrow.index).trim();
+    const vertical = /\s+vertical$/.test(argumentsText);
+    if (vertical) argumentsText = argumentsText.replace(/\s+vertical$/, "").trim();
+    const expression = (text) => text.startsWith("{") && text.endsWith("}") ? text.slice(1, -1) : text;
+    const options = [];
+    if (kind === "Slider" || kind === "NumberSelect") {
+      const range = this.split(argumentsText, ":", ts);
+      if (range.length !== 2 && range.length !== 3 || range.some((value) => !value)) throw new Error(`${kind} range must be min:max or min:step:max`);
+      options.push(`min: (${expression(range[0])})`, `max: (${expression(range[range.length - 1])})`, `step: (${range.length === 3 ? expression(range[1]) : "0.001"})`, `vertical: ${vertical}`);
+    } else if (kind === "Select") {
+      if (!argumentsText) throw new Error("Select requires an array of options");
+      options.push(`choices: (${expression(argumentsText)})`);
+    } else if (argumentsText) options.push(`${kind === "Button" || kind === "Output" ? "label" : "value"}: (${expression(argumentsText)})`);
+    if (arrow) {
+      if (kind === "Button" || kind === "Output") throw new Error(`${kind} does not support a value binding`);
+      options.push(`value: (${arrow[1]})`, `bind: (value) => { ${arrow[1]} = value; }`);
+    }
+    return { kind, id: id2, name, options: options.join(", "), template: controlTemplates[kind] };
+  }
+  /** Collect the template directive and controls for the Node-generated web page. */
+  static document(source, ts) {
+    const controls = [];
+    let template;
+    for (const raw of source.split(/\r?\n/)) {
+      const line = ComputeBlock.uncomment(raw, ts).trim();
+      const html = /^html\s+("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*;?$/.exec(line);
+      if (/^html\s+/.test(line) && !html) throw new Error('Expected html "template.html"');
+      if (html) {
+        if (template) throw new Error("Only one html template may be declared");
+        template = this.literal(html[1], ts);
+      }
+      const control = this.control(line, ts);
+      if (control) {
+        if (controls.some((value) => value?.id === control.id)) throw new Error(`Duplicate control ID: ${control.id}`);
+        controls.push(control);
+      }
+    }
+    return { template, controls };
+  }
+  /** Read controls into scalar/array variables; texture <= transfers remain with their existing parser. */
+  static transfer(line, controls, ts) {
+    line = ComputeBlock.uncomment(line, ts).trim();
+    const match = /^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*<=\s*(.+?)\s*;?$/.exec(line);
+    if (!match) return;
+    const names = this.split(match[2].replace(/;$/, ""), ",", ts);
+    if (!names.every((name) => controls.has(name))) return;
+    return `${match[1]} = htmlUI.readInto(${match[1]}, [${names.join(", ")}]);`;
+  }
+  /** Normalize event sugar and direct callback assignment to the same asynchronous DSL body. */
+  static callback(line) {
+    const step = /^step\s+([A-Za-z_]\w*)\s*\{/.exec(line);
+    if (step) return { step: true, name: step[1], header: `var ${step[1]} = htmlUI.step(${JSON.stringify(step[1])}, async (event) => {` };
+    const event = /^event\s+([A-Za-z_]\w*)\s+["']([A-Za-z][\w:-]*)["']\s*\{/.exec(line);
+    const sugar = /^(onInput|onChange|onClick)\s+([A-Za-z_]\w*)\s*\{/.exec(line);
+    const assignment = /^([A-Za-z_]\w*)\.(onInput|onChange|onClick)\s*=\s*(?:async\s*)?\(\s*\)\s*=>\s*\{/.exec(line);
+    const name = event?.[1] ?? sugar?.[2] ?? assignment?.[1];
+    const type = event?.[2] ?? (sugar?.[1] ?? assignment?.[2])?.slice(2).toLowerCase();
+    if (name && type) return { step: false, name, header: `${name}.on(${JSON.stringify(type)}, async (event) => {` };
+  }
+  /** Expand semicolon-separated inline DSL statements while preserving nested blocks and strings. */
+  static statements(text, ts) {
+    const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, text);
+    let depth = 0;
+    const characters = text.split("");
+    for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+      if ([ts.SyntaxKind.OpenBraceToken, ts.SyntaxKind.OpenParenToken, ts.SyntaxKind.OpenBracketToken].includes(token)) depth++;
+      if ([ts.SyntaxKind.CloseBraceToken, ts.SyntaxKind.CloseParenToken, ts.SyntaxKind.CloseBracketToken].includes(token)) depth--;
+      if (!depth && token === ts.SyntaxKind.SemicolonToken) characters[scanner.getTokenPos()] = "\n";
+    }
+    return characters.join("").split("\n");
+  }
+};
+
+// src/dependencies/Code/DSL/InlineWgsl.ts
+var InlineWgsl = class {
+  /** Skip ordinary JS strings without treating their contents as shader declarations. */
+  static quote(text, start2, delimiter) {
+    for (let i = start2 + 1; i < text.length; i++) {
+      if (text[i] === "\\") {
+        i++;
+        continue;
+      }
+      if (text[i] === delimiter) return i + 1;
+    }
+    return text.length;
+  }
+  /** Skip ordinary templates, including nested strings/templates inside interpolations. */
+  static template(text, start2) {
+    let depth = 0;
+    for (let i = start2 + 1; i < text.length; i++) {
+      if (text[i] === "\\") {
+        i++;
+        continue;
+      }
+      if (!depth && text[i] === "`") return i + 1;
+      if (!depth && text.startsWith("${", i)) {
+        depth = 1;
+        i++;
+        continue;
+      }
+      if (depth) {
+        if (text[i] === "'" || text[i] === '"') {
+          i = this.quote(text, i, text[i]) - 1;
+          continue;
+        }
+        if (text[i] === "`") {
+          i = this.template(text, i) - 1;
+          continue;
+        }
+        if (text.startsWith("//", i)) {
+          const end = text.indexOf("\n", i);
+          i = end < 0 ? text.length : end;
+          continue;
+        }
+        if (text.startsWith("/*", i)) {
+          const end = text.indexOf("*/", i + 2);
+          i = end < 0 ? text.length : end + 1;
+          continue;
+        }
+        if (text[i] === "{") depth++;
+        if (text[i] === "}") depth--;
+      }
+    }
+    return text.length;
+  }
+  /** Locate tagged WGSL and raw multiline file/wgsl option literals outside comments/strings. */
+  static regions(text) {
+    const regions = [];
+    for (let i = 0; i < text.length; i++) {
+      if (text.startsWith("//", i)) {
+        const end = text.indexOf("\n", i);
+        i = end < 0 ? text.length : end;
+        continue;
+      }
+      if (text.startsWith("/*", i)) {
+        const end = text.indexOf("*/", i + 2);
+        i = end < 0 ? text.length : end + 1;
+        continue;
+      }
+      const delimiter = text.startsWith('"""', i) ? '"""' : text[i] === "`" ? "`" : void 0;
+      if (delimiter) {
+        const prefix = text.slice(0, i);
+        const tag = /(?<![\w$.])wgsl\s*$/.exec(prefix);
+        const property = /\b(?:file|wgsl)\s*:\s*$/.test(prefix);
+        if (tag || property) {
+          const contentStart = i + delimiter.length;
+          let close = contentStart;
+          for (; close < text.length; close++) {
+            if (text[close] === "\\") {
+              close++;
+              continue;
+            }
+            if (text.startsWith("${", close)) throw new Error(`Inline WGSL at line ${text.slice(0, close).split("\n").length}: interpolation is not supported; pass uniforms instead`);
+            if (text.startsWith(delimiter, close)) break;
+          }
+          if (close >= text.length) throw new Error(`Unclosed inline WGSL at line ${prefix.split("\n").length}`);
+          const raw = text.slice(contentStart, close);
+          const source = delimiter === '"""' ? raw.replace(/\\"""/g, '"""') : raw.replace(/\\`/g, "`").replace(/\\\$\{/g, "${");
+          const end = close + delimiter.length;
+          regions.push({ start: tag ? tag.index : i, end, contentStart, contentEnd: close, delimiter, tagged: !!tag, source });
+          i = end - 1;
+          continue;
+        }
+        if (delimiter === "`") {
+          i = this.template(text, i) - 1;
+          continue;
+        }
+      }
+      if (text[i] === "'" || text[i] === '"') i = this.quote(text, i, text[i]) - 1;
+    }
+    return regions;
+  }
+  /** Emit branded values as JSON strings and preserve surrounding source line numbering. */
+  static normalize(text) {
+    const regions = this.regions(text);
+    let output = text;
+    for (const region of regions.reverse()) {
+      const line = text.slice(0, region.start).split("\n").length;
+      const padding = "\n".repeat(text.slice(region.start, region.end).split("\n").length - 1);
+      const quoted = JSON.stringify(region.source).replace(/[{}<>]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
+      const newline = output.indexOf("\n", region.end);
+      const lineEnd = newline < 0 ? output.length : newline;
+      output = output.slice(0, region.start) + `wgsl(${quoted}, ${JSON.stringify(`inline WGSL:${line}`)})` + output.slice(region.end, lineEnd) + padding + output.slice(lineEnd);
+    }
+    return output;
+  }
+};
+
+// src/dependencies/Code/DSL/prefabs/PrefabEngine.ts
+var OPEN = "/* @prefab:v1 ";
+var CLOSE = "/* @prefab:end */";
+var BINDINGS_END = "\n// @prefab runtime bindings end\n";
+var IDENT = /^[A-Za-z_]\w*$/;
+var hole = (key) => `{{${key}}}`;
+var escapeRE = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var builtinPrefabs = [
+  { family: "scale", aliases: ["multiply", "affine"], positional: ["input", "factor"], required: ["input"], defaults: { factor: 1, offset: 0, workgroupSize: 64 }, levels: {} },
+  { family: "map", aliases: ["math", "math-function"], positional: ["input", "expression"], required: ["input"], defaults: { expression: "value", workgroupSize: 64 }, levels: {} },
+  { family: "combine", aliases: ["zip", "element-wise"], positional: ["input", "other"], required: ["input", "other"], defaults: { operation: '"add"', workgroupSize: 64 }, levels: {} },
+  { family: "render-bars", aliases: ["bars"], positional: ["input", "canvas"], required: ["input", "canvas"], defaults: { gain: 1, width: "canvas.width", height: "canvas.height", gap: 0.1 }, levels: {} },
+  { family: "normalize", aliases: ["normalize-range"], positional: ["input", "min", "max"], required: ["input"], defaults: { min: 0, max: 1, workgroupSize: 64 }, levels: {} },
+  { family: "signal-viewer", aliases: ["exploratory-signal-viewer"], positional: ["input", "canvas"], required: ["input", "canvas"], defaults: { min: 0, max: 1, gain: 1, width: "canvas.width", height: "canvas.height", gap: 0.1, workgroupSize: 64 }, levels: {} }
+];
+var PrefabEngine = class {
+  constructor(ts, definitions = []) {
+    this.definitions = /* @__PURE__ */ new Map();
+    this.aliases = /* @__PURE__ */ new Map();
+    this.ts = ts.createSourceFile ? ts : ts.default;
+    if (!this.ts?.createSourceFile) throw new Error("PrefabEngine requires an injected TypeScript compiler API");
+    for (const item of builtinPrefabs) this.register({ ...item, builtin: true, invocationLevel: 3 });
+    for (const item of Array.isArray(definitions) ? definitions : definitions.families) {
+      const levels = Object.keys(item.levels).map(Number);
+      if (!levels.length || levels.some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error("Prefab levels must be nonnegative safe integers; level -1 is reserved for the universal parser projection");
+      const invocationLevel = item.invocationLevel ?? Math.max(...levels) + 1;
+      if (!Number.isSafeInteger(invocationLevel) || invocationLevel <= Math.max(...levels)) throw new Error("invocationLevel must exceed all template levels");
+      this.register({ ...item, invocationLevel });
+    }
+  }
+  register(definition) {
+    if (!/^[A-Za-z_][\w-]*$/.test(definition.family) || this.aliases.has(definition.family)) throw new Error(`Duplicate or invalid prefab family: ${definition.family}`);
+    const copy = JSON.parse(JSON.stringify(definition));
+    this.definitions.set(copy.family, copy);
+    for (const name of [copy.family, ...copy.aliases ?? []]) {
+      if (this.aliases.has(name)) throw new Error(`Duplicate prefab alias: ${name}`);
+      this.aliases.set(name, copy.family);
+    }
+  }
+  /** Lower every invocation/tracked level to explicit DSL, including event bodies. */
+  expand(source) {
+    const reserved = new Set([...source.matchAll(/\b(?:__)?(pf\d+)(?:\b|_)/g)].map((match) => `__${match[1]}`));
+    return this.lower(source, [], reserved);
+  }
+  lower(source, ancestry, reserved) {
+    const candidates = this.discover(source);
+    for (const candidate of candidates.reverse()) {
+      const def = this.definitions.get(candidate.family);
+      if (ancestry.includes(def.family)) throw new Error(`Recursive prefab expansion: ${[...ancestry, def.family].join(" -> ")}`);
+      let id2 = candidate.id;
+      if (!id2) {
+        let serial = 1;
+        while (reserved.has(`__pf${serial}`)) serial++;
+        id2 = `__pf${serial}`;
+        reserved.add(id2);
+      }
+      const level = Math.min(...this.levels(def));
+      const rendered = this.render(def, candidate.options, level, id2);
+      const text = this.lower(this.fill(rendered.template, rendered.values), [...ancestry, def.family], reserved);
+      source = source.slice(0, candidate.start) + text + source.slice(candidate.end);
+    }
+    return source;
+  }
+  /** Discover once, returning independent public candidates in source order. */
+  instances(source) {
+    return this.discover(source).map((item) => ({ start: item.start, end: item.end, level: item.level, family: item.family, options: { ...item.options } }));
+  }
+  inspect(source, offset) {
+    return this.instances(source).find((item) => offset >= item.start && offset < item.end);
+  }
+  transform(source, offset, direction) {
+    if (direction !== "backprop" && direction !== "postprop") throw new Error("Expected backprop or postprop");
+    const candidates = this.discover(source);
+    const item = candidates.find((item2) => offset >= item2.start && offset < item2.end);
+    if (!item) throw new Error("No prefab at cursor. Raw DSL is not inferred; start with a prefab invocation or a tracked example.");
+    const def = this.definitions.get(item.family);
+    const levels = this.levels(def);
+    const index = levels.indexOf(item.level);
+    const level = levels[index + (direction === "backprop" ? -1 : 1)];
+    if (level === void 0) throw new Error(`Prefab ${item.family} is already at its ${direction === "backprop" ? "most explicit" : "most concise"} level (${item.level})`);
+    const reserved = /* @__PURE__ */ new Set();
+    let id2 = item.id;
+    if (!id2) for (const candidate of candidates) {
+      if (candidate.id) continue;
+      const allocated = this.allocate(source, reserved);
+      reserved.add(allocated);
+      if (candidate === item) {
+        id2 = allocated;
+        break;
+      }
+    }
+    const generated = this.render(def, item.options, level, id2);
+    const state = { v: 1, family: item.family, level, id: id2, options: item.options, ...generated };
+    const payload = encodeURIComponent(JSON.stringify(state)).replace(/\*/g, "%2A");
+    const chunks = payload.match(/.{1,120}/g).join("\n");
+    const lineStart = source.lastIndexOf("\n", item.start - 1) + 1;
+    const indentation = /^[ \t]*/.exec(source.slice(lineStart, item.start))[0];
+    const text = `${OPEN}
+${chunks}
+*/
+${this.fill(generated.template, generated.values)}
+${CLOSE}`;
+    return { start: item.start, end: item.end, level, family: item.family, text: this.indent(text, indentation) };
+  }
+  levels(def) {
+    return [...def.builtin ? [0, 1, 2] : Object.keys(def.levels).map(Number), def.invocationLevel].sort((a, b) => a - b);
+  }
+  allocate(source, reserved = /* @__PURE__ */ new Set()) {
+    let serial = 1;
+    while (reserved.has(`__pf${serial}`) || new RegExp(`\\b(?:__)?pf${serial}(?:\\b|_)`).test(source)) serial++;
+    return `__pf${serial}`;
+  }
+  /** Ignore line margins/blank padding outside quoted data, including multiline templates. */
+  layout(text) {
+    const literals = this.tokens(text).filter((token) => token.text === "<literal>");
+    let index = 0;
+    return text.replace(/^[ \t]*\r?\n|^[ \t]+|[ \t]+(?=\r?$)|\r(?=\n)/gm, (value, offset) => {
+      while (literals[index] && literals[index].end <= offset) index++;
+      return literals[index] && literals[index].start <= offset ? value : "";
+    }).replace(/\n+$/, "");
+  }
+  indent(text, indentation) {
+    if (!indentation) return text;
+    const literals = this.tokens(text).filter((token) => token.text === "<literal>");
+    let index = 0;
+    return text.replace(/\n/g, (value, offset) => {
+      while (literals[index] && literals[index].end <= offset) index++;
+      return literals[index] && literals[index].start <= offset ? value : value + indentation;
+    });
+  }
+  /** Lexer hides all string forms, regex literals, templates and WGSL triple quotes. */
+  tokens(source) {
+    const ts = this.ts;
+    const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, source);
+    const result = [];
+    let previous = "", templateDepth = 0;
+    let templateStart = 0;
+    const templateBraces = [];
+    for (let kind = scanner.scan(); kind !== ts.SyntaxKind.EndOfFileToken; kind = scanner.scan()) {
+      const start2 = scanner.getTokenPos();
+      if (source.startsWith('"""', start2) || source.startsWith("'''", start2)) {
+        const end = source.indexOf(source.slice(start2, start2 + 3), start2 + 3);
+        if (end < 0) throw new Error("Unclosed triple-quoted WGSL string");
+        result.push({ text: "<literal>", start: start2, end: end + 3 });
+        scanner.setTextPos(end + 3);
+        previous = "literal";
+        continue;
+      }
+      if (kind === ts.SyntaxKind.SingleLineCommentTrivia || kind === ts.SyntaxKind.MultiLineCommentTrivia) {
+        if (!templateDepth) result.push({ text: scanner.getTokenText(), start: start2, end: scanner.getTextPos(), comment: true });
+        continue;
+      }
+      if (kind === ts.SyntaxKind.TemplateHead) {
+        if (!templateDepth) templateStart = start2;
+        templateDepth++;
+        templateBraces.push(0);
+        continue;
+      }
+      if (templateDepth) {
+        if (kind === ts.SyntaxKind.OpenBraceToken) templateBraces[templateBraces.length - 1]++;
+        if (kind === ts.SyntaxKind.CloseBraceToken) {
+          if (templateBraces[templateBraces.length - 1] === 0) {
+            kind = scanner.reScanTemplateToken(false);
+            if (kind === ts.SyntaxKind.TemplateTail) {
+              templateDepth--;
+              templateBraces.pop();
+              if (!templateDepth) result.push({ text: "<literal>", start: templateStart, end: scanner.getTextPos() });
+            }
+          } else templateBraces[templateBraces.length - 1]--;
+        }
+        continue;
+      }
+      if (kind === ts.SyntaxKind.SlashToken && (!previous || /^(?:=|\(|\[|\{|,|:|;|return|=>)$/.test(previous))) {
+        scanner.reScanSlashToken();
+        previous = "literal";
+        continue;
+      }
+      if ([ts.SyntaxKind.StringLiteral, ts.SyntaxKind.NoSubstitutionTemplateLiteral].includes(kind)) {
+        result.push({ text: "<literal>", start: start2, end: scanner.getTextPos() });
+        previous = "literal";
+        continue;
+      }
+      if (kind <= ts.SyntaxKind.LastTriviaToken) continue;
+      const text = scanner.getTokenText();
+      result.push({ text, start: start2, end: scanner.getTextPos() });
+      previous = text;
+    }
+    return result;
+  }
+  discover(source) {
+    const tokens = this.tokens(source);
+    const result = [];
+    const ids = /* @__PURE__ */ new Set();
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (token.comment && token.text.startsWith("/* @prefab:v")) {
+        if (!token.text.startsWith(OPEN)) throw new Error("Unsupported prefab marker version; use the engine version that created it");
+        let state;
+        try {
+          state = JSON.parse(decodeURIComponent(token.text.slice(OPEN.length, -2).replace(/\s+/g, "")));
+        } catch {
+          throw new Error("Damaged prefab marker. Restore its comment from undo/version control before transforming.");
+        }
+        const endIndex = tokens.findIndex((next, j) => j > i && next.comment && next.text === CLOSE);
+        if (endIndex < 0) throw new Error("Missing prefab end marker; restore it before transforming");
+        if (tokens.slice(i + 1, endIndex).some((next) => next.comment && next.text.startsWith(OPEN))) throw new Error("Nested prefab markers are not supported; restore the original boundaries");
+        const def = this.definitions.get(state.family);
+        if (state.v !== 1 || !def || !this.levels(def).includes(state.level) || !IDENT.test(state.id) || typeof state.template !== "string" || !state.values || !state.options) throw new Error("Unknown or invalid tracked prefab definition/version; load the original registry");
+        if (ids.has(state.id)) throw new Error("Duplicate tracked prefab instance ID (possibly pasted). Detach both markers on the copy, or recreate the copy from its concise invocation.");
+        ids.add(state.id);
+        const body = source.slice(token.end, tokens[endIndex].start).replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+        const options = this.reconcile(state, body);
+        result.push({ start: token.start, end: tokens[endIndex].end, level: state.level, family: state.family, options, snapshot: state, id: state.id });
+        i = endIndex;
+        continue;
+      }
+      if (token.comment || token.text !== "prefab") continue;
+      if (tokens[i + 1]?.text === ":") continue;
+      const prefix = source.slice(source.lastIndexOf("\n", token.start - 1) + 1, token.start).trim();
+      if (prefix && !/[{;}]$/.test(prefix)) continue;
+      const parsed = this.invocation(source, tokens, i);
+      result.push(parsed.candidate);
+      i = parsed.last;
+    }
+    return result;
+  }
+  invocation(source, tokens, index) {
+    const active = tokens.map((token, i2) => ({ ...token, original: i2 })).filter((token) => !token.comment);
+    let i = active.findIndex((token) => token.original === index) + 1;
+    const start2 = tokens[index].start;
+    let name = active[i++]?.text ?? "";
+    while (active[i]?.text === "-" && active[i + 1]) {
+      name += "-" + active[i + 1].text;
+      i += 2;
+    }
+    const family = this.aliases.get(name);
+    if (!family) throw new Error(`Unknown prefab family: ${name}`);
+    const def = this.definitions.get(family);
+    const supplied = /* @__PURE__ */ Object.create(null);
+    const take = (open, close) => {
+      if (active[i]?.text !== open) throw new Error(`Expected ${open} after prefab ${name}`);
+      const begin = active[i++].end;
+      let depth = 1;
+      while (i < active.length) {
+        const token = active[i++];
+        if (token.text === open) depth++;
+        if (token.text === close && --depth === 0) return source.slice(begin, token.start);
+      }
+      throw new Error(`Unclosed prefab ${name} ${open}`);
+    };
+    if (active[i]?.text === "(") {
+      const args = this.split(take("(", ")"));
+      if (args.length === 1 && args[0].startsWith("{") && args[0].endsWith("}")) Object.assign(supplied, this.object(args[0].slice(1, -1)));
+      else {
+        if (args.length > (def.positional?.length ?? 0)) throw new Error(`Too many arguments for prefab ${name}`);
+        args.forEach((value, n) => supplied[def.positional[n]] = value);
+      }
+    } else if (active[i]?.text !== "{") throw new Error(`Expected prefab ${name}(...) or prefab ${name} { ... }`);
+    if (active[i]?.text === "->" || active[i]?.text === "-" && active[i + 1]?.text === ">") {
+      i += active[i].text === "->" ? 1 : 2;
+      supplied.output = active[i++]?.text ?? "";
+    }
+    if (active[i]?.text === "{") {
+      for (const [key, value] of Object.entries(this.object(take("{", "}")))) {
+        if (key in supplied) throw new Error(`Duplicate prefab option: ${key}`);
+        supplied[key] = value;
+      }
+    }
+    if (active[i]?.text === ";") i++;
+    const end = active[i - 1].end;
+    const options = this.canonical(def, supplied);
+    return { candidate: { start: start2, end, level: def.invocationLevel, family, options }, last: active[i - 1].original };
+  }
+  split(text) {
+    const tokens = this.tokens(text).filter((t) => !t.comment);
+    let depth = 0, start2 = 0;
+    const values = [];
+    for (const token of tokens) {
+      if (["(", "[", "{"].includes(token.text)) depth++;
+      if ([")", "]", "}"].includes(token.text)) depth--;
+      if (token.text === "," && !depth) {
+        values.push(text.slice(start2, token.start).trim());
+        start2 = token.end;
+      }
+    }
+    const last = text.slice(start2).trim();
+    if (last) values.push(last);
+    return values;
+  }
+  object(text) {
+    const tokens = this.tokens(text).filter((t) => !t.comment);
+    const keys = [];
+    let depth = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (depth === 0 && IDENT.test(token.text) && tokens[i + 1]?.text === ":") keys.push({ key: token.text, start: token.start, end: tokens[i + 1].end });
+      if (["(", "[", "{"].includes(token.text)) depth++;
+      if ([")", "]", "}"].includes(token.text)) depth--;
+    }
+    if (!keys.length && text.trim()) throw new Error("Prefab options require key: expression entries");
+    if (keys.length && this.tokens(text.slice(0, keys[0].start)).some((token) => !token.comment)) throw new Error("Unexpected text before the first prefab option; expected key: expression");
+    const options = /* @__PURE__ */ Object.create(null);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if (key.key in options) throw new Error(`Duplicate prefab option: ${key.key}`);
+      options[key.key] = text.slice(key.end, keys[i + 1]?.start ?? text.length).trim().replace(/[,;]\s*$/, "").trim();
+    }
+    return options;
+  }
+  expression(text) {
+    const ts = this.ts;
+    const file = ts.createSourceFile("prefab-option.ts", `const option = (${text});`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const diagnostics = file.parseDiagnostics;
+    if (diagnostics.length || file.statements.length !== 1) throw new Error(`Invalid prefab option expression: ${text}`);
+    let node = file.statements[0].declarationList.declarations[0].initializer;
+    while (ts.isParenthesizedExpression(node)) node = node.expression;
+    const allowedCalls = /^(?:Math\.)?(?:sin|cos|tan|asin|acos|atan|atan2|exp|log|log2|sqrt|abs|floor|ceil|round|trunc|min|max|pow|clamp|mix)$/;
+    const check = (part) => {
+      if (ts.isCallExpression(part) && !allowedCalls.test(part.expression.getText(file))) throw new Error(`Unsafe prefab expression: ${text}. Use numeric expressions, not executable calls.`);
+      if (ts.isNewExpression(part) || ts.isArrowFunction(part) || ts.isFunctionExpression(part) || ts.isAwaitExpression(part) || ts.isDeleteExpression(part) || ts.isTaggedTemplateExpression(part) || ts.isTemplateExpression(part) || ts.isPostfixUnaryExpression(part) || ts.isBinaryExpression(part) && part.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && part.operatorToken.kind <= ts.SyntaxKind.LastAssignment || ts.isPrefixUnaryExpression(part) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(part.operator)) throw new Error(`Unsafe prefab expression: ${text}`);
+      ts.forEachChild(part, check);
+    };
+    check(node);
+    return node;
+  }
+  canonical(def, supplied) {
+    const aliases = { data: "input", samples: "input", multiplier: "factor", scale: "factor", result: "output", destination: "output", fn: "expression", ...def.optionAliases };
+    const options = /* @__PURE__ */ Object.create(null);
+    for (const [key, value] of Object.entries(supplied)) {
+      const canonical = aliases[key] ?? key;
+      if (canonical in options) throw new Error(`Duplicate prefab option/alias: ${canonical}`);
+      options[canonical] = value;
+    }
+    const defaults = Object.fromEntries(Object.entries(def.defaults ?? {}).map(([key, value]) => [key, String(value)]));
+    if (def.builtin && options.canvas && !supplied.width && defaults.width === "canvas.width") defaults.width = `(${options.canvas}).width`;
+    if (def.builtin && options.canvas && !supplied.height && defaults.height === "canvas.height") defaults.height = `(${options.canvas}).height`;
+    const complete = { ...defaults, ...options };
+    for (const key of def.required ?? []) if (!complete[key]) throw new Error(`Prefab ${def.family} requires option ${key}`);
+    const known = /* @__PURE__ */ new Set([
+      ...def.required ?? [],
+      ...def.positional ?? [],
+      ...Object.keys(defaults),
+      ...Object.values(def.levels).flatMap((template) => [...template.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1])),
+      ...def.builtin ? ["output", "shader", "shaderMode", "renderShader", "renderShaderMode"] : []
+    ]);
+    for (const [key, value] of Object.entries(complete)) {
+      if (!known.has(key) || key === "id") throw new Error(`Unknown prefab ${def.family} option: ${key}`);
+      if (key === "output") {
+        if (!IDENT.test(value)) throw new Error("Prefab output must be a simple variable name");
+      } else if (key === "shader" || key === "renderShader") complete[key] = JSON.stringify(this.shaderText(value));
+      else if (key === "shaderMode" || key === "renderShaderMode") {
+        const mode = this.expression(value);
+        if (!this.ts.isStringLiteral(mode) || !["source", "body"].includes(mode.text)) throw new Error("shaderMode must be the literal source or body");
+        complete[key] = JSON.stringify(mode.text);
+      } else this.expression(value);
+    }
+    if (complete.workgroupSize && (!/^\d+$/.test(complete.workgroupSize) || Number(complete.workgroupSize) < 1 || Number(complete.workgroupSize) > 256)) throw new Error("workgroupSize must be an integer literal from 1 to 256 (portable GPU limit)");
+    for (const key of ["shader", "renderShader"]) if (complete[key]) {
+      const shader = this.expression(complete[key]);
+      if (!this.ts.isStringLiteral(shader) && !this.ts.isNoSubstitutionTemplateLiteral(shader)) throw new Error("shader must be a literal WGSL string");
+    }
+    if (def.family === "combine" && !['"add"', '"subtract"', '"multiply"', '"min"', '"max"', "'add'", "'subtract'", "'multiply'", "'min'", "'max'"].includes(complete.operation)) throw new Error("combine operation must be add, subtract, multiply, min or max");
+    if (def.family === "combine" && !/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(complete.other)) throw new Error("combine other must be an array/buffer variable or dotted property path");
+    return complete;
+  }
+  fill(template, values) {
+    return template.replace(/\{\{([\w@]+)\}\}/g, (_, key) => {
+      if (!(key in values)) throw new Error(`Missing prefab template option: ${key}`);
+      return values[key];
+    });
+  }
+  reconcile(state, body) {
+    const definition = this.definitions.get(state.family);
+    const expected = this.render(definition, state.options, state.level, state.id);
+    if (this.fill(expected.template, expected.values) !== this.fill(state.template, state.values)) throw new Error("Prefab registry definition changed since this snapshot; load the original registry or detach both markers to keep visible code");
+    if (state.level === definition.invocationLevel) {
+      const tokens = this.tokens(body);
+      const invocation = tokens.findIndex((t) => !t.comment);
+      if (tokens[invocation]?.text !== "prefab") throw new Error("Tracked invocation was structurally changed; restore it or detach both markers");
+      const parsed = this.invocation(body, tokens, invocation).candidate;
+      if (parsed.family !== state.family || body.slice(parsed.end).trim() || body.slice(0, parsed.start).trim()) throw new Error("Tracked invocation contains structural edits; restore it or detach both markers");
+      return parsed.options;
+    }
+    const normalizedBody = this.layout(body);
+    if (normalizedBody === this.layout(this.fill(state.template, state.values))) return this.canonical(definition, state.options);
+    const keys = [];
+    let pattern = "^", last = 0;
+    const template = this.layout(state.template);
+    for (const match of template.matchAll(/\{\{([\w@]+)\}\}/g)) {
+      pattern += escapeRE(template.slice(last, match.index)) + "([\\s\\S]*?)";
+      keys.push(match[1]);
+      last = match.index + match[0].length;
+    }
+    pattern += escapeRE(template.slice(last)) + "$";
+    const matches = new RegExp(pattern).exec(normalizedBody);
+    if (!matches) throw new Error(`Prefab ${state.family}: unsupported structural edit. Keep the visible code, undo the structural edit, or remove BOTH marker comments to detach it; no edits were discarded.`);
+    const changes = /* @__PURE__ */ new Map();
+    keys.forEach((key, i) => {
+      if (matches[i + 1] !== state.values[key]) {
+        if (!changes.has(key)) changes.set(key, /* @__PURE__ */ new Set());
+        changes.get(key).add(matches[i + 1]);
+      }
+    });
+    let options = { ...state.options };
+    for (const [key, values] of changes) {
+      if (values.size > 1) throw new Error(`Conflicting edits to prefab option ${key}; make repeated occurrences agree before transforming`);
+      const value = [...values][0];
+      if (key === "@shader" || key === "@barsShader") {
+        if (this.shaderText(value) === this.shaderText(state.values[key])) continue;
+        if (key === "@shader" && state.level === 0 && !state.options.shader) {
+          const before = this.shaderText(state.values[key]);
+          const after = this.shaderText(value);
+          const match = /@workgroup_size\((\d+)\)/.exec(after);
+          if (match && after.replace(/@workgroup_size\(\d+\)/, "@workgroup_size(*)") === before.replace(/@workgroup_size\(\d+\)/, "@workgroup_size(*)")) {
+            if (changes.has("workgroupSize") && [...changes.get("workgroupSize")][0] !== match[1]) throw new Error("Conflicting workgroupSize edits; make the WGSL literal and dispatch option agree");
+            options.workgroupSize = match[1];
+            continue;
+          }
+        }
+        const name = key === "@barsShader" && state.family === "signal-viewer" ? "renderShader" : "shader";
+        options[name] = JSON.stringify(this.shaderText(value));
+        options[name + "Mode"] = state.options[name + "Mode"] ?? JSON.stringify(state.level === 0 ? "source" : "body");
+      } else if (key.startsWith("@") || key === "id") throw new Error(`Generated prefab name ${key} was changed; restore it or detach both markers`);
+      else options[key] = value;
+    }
+    for (const [key, value] of Object.entries(options)) {
+      const locals = [state.values["@value"], state.values["@index"]].filter(Boolean);
+      if (key !== "expression" && locals.some((local) => new RegExp(`\\b${escapeRE(local)}\\b`).test(value))) throw new Error(`Option ${key} depends on a local compute parameter; keep this level or detach both markers instead of replacing it with a scalar uniform`);
+    }
+    try {
+      return this.canonical(definition, options);
+    } catch (error) {
+      throw new Error(`Invalid option or unsupported structural edit in prefab ${state.family}: ${error.message}. Restore the edited slot or detach BOTH markers; no edits were discarded.`);
+    }
+  }
+  render(def, original, level, id2) {
+    const options = { ...original };
+    if (!options.output && def.builtin && def.family !== "render-bars") options.output = `${id2}_values`;
+    const values = { ...options, id: id2 };
+    if (level === def.invocationLevel) {
+      return { template: `prefab ${def.family} {
+${Object.keys(options).map((key) => `  ${key}: ${hole(key)}`).join("\n")}
+}`, values };
+    }
+    if (!def.builtin) return { template: def.levels[String(level)], values };
+    if (def.family === "signal-viewer") {
+      const normalized = this.compute("normalize", options, level, `${id2}_normalize`);
+      const bars = this.bars({ ...options, input: options.output, shader: options.renderShader, shaderMode: options.renderShaderMode }, level, `${id2}_bars`);
+      const barTemplate = bars.template.replace(/\{\{input\}\}/g, hole("output"));
+      return {
+        template: normalized.template + "\n" + barTemplate,
+        values: { ...values, ...normalized.values, ...Object.fromEntries(Object.entries(bars.values).filter(([key]) => key.startsWith("@bars"))) }
+      };
+    }
+    return def.family === "render-bars" ? this.bars(options, level, id2, true) : this.compute(def.family, options, level, id2);
+  }
+  compute(family, options, level, id2) {
+    const values = { ...options, "@program": `${id2}_compute`, "@params": `${id2}_params` };
+    let expression, body, params = [];
+    if (family === "scale") {
+      expression = `value * (${hole("factor")}) + (${hole("offset")})`;
+      body = "kernelOutput[id.x] = f32(kernelInput[id.x]) * params.factor + params.offset;";
+      params = ["factor", "offset"];
+    } else if (family === "normalize") {
+      expression = `Math.min(1, Math.max(0, (value - (${hole("min")})) / Math.max((${hole("max")}) - (${hole("min")}), 0.0000001)))`;
+      body = "kernelOutput[id.x] = clamp((f32(kernelInput[id.x]) - params.min) / max(params.max - params.min, 0.0000001), 0.0, 1.0);";
+      params = ["min", "max"];
+    } else if (family === "combine") {
+      const operation = options.operation.slice(1, -1);
+      const second = `${hole("other")}[index]`;
+      expression = ["min", "max"].includes(operation) ? `Math.${operation}(value, ${second})` : `value ${{ add: "+", subtract: "-", multiply: "*" }[operation]} ${second}`;
+      body = ["min", "max"].includes(operation) ? `kernelOutput[id.x] = ${operation}(f32(kernelInput[id.x]), f32(other[id.x]));` : `kernelOutput[id.x] = f32(kernelInput[id.x]) ${{ add: "+", subtract: "-", multiply: "*" }[operation]} f32(other[id.x]);`;
+      body = `if (id.x >= arrayLength(&other)) { kernelOutput[id.x] = 0.0; return; }
+${body}`;
+      expression = `index < ${hole("other")}.length ? (${expression}) : 0`;
+    } else {
+      expression = hole("expression");
+      const compiled = this.math(options.expression);
+      body = `kernelOutput[id.x] = ${compiled};`;
+    }
+    if (level === 2 && !options.shader) {
+      values["@value"] = family === "map" ? "value" : `${id2.slice(2)}_value`;
+      values["@index"] = family === "map" ? "index" : `${id2.slice(2)}_index`;
+      if (family !== "map") expression = expression.replace(/\bvalue\b/g, hole("@value")).replace(/\bindex\b/g, hole("@index"));
+      return { template: `compute ${hole("@program")} {
+  function: (${hole("@value")}, ${hole("@index")}) => ${expression}
+  input: ${hole("input")}
+  output: ${hole("output")}
+  workgroupSize: ${hole("workgroupSize")}
+}`, values };
+    }
+    let prefix = "", uniforms = "";
+    if (params.length) {
+      prefix = `gpuStruct ${hole("@params")} {
+${params.map((key) => `  ${key}: f32 = ${hole(key)}`).join("\n")}
+}
+`;
+      uniforms = `  uniforms: { params: ${hole("@params")} }
+`;
+    }
+    const reads = family === "combine" ? `  reads: { other: ${hole("other")} }
+` : "";
+    let shader = body;
+    if (level === 0) {
+      const declarations = ["@group(0) @binding(0) var<storage, read> kernelInput: array<f32>;"];
+      if (family === "combine") declarations.push("@group(0) @binding(1) var<storage, read> other: array<f32>;");
+      if (params.length) declarations.push(`struct Params_params { ${params.map((key) => `${key}: f32,`).join(" ")} };
+@group(0) @binding(1) var<uniform> params: Params_params;`);
+      declarations.push(`@group(0) @binding(${family === "combine" || params.length ? 2 : 1}) var<storage, read_write> kernelOutput: array<f32>;`);
+      shader = declarations.join("\n") + BINDINGS_END + `@compute @workgroup_size(${options.workgroupSize})
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+if (id.x >= arrayLength(&kernelInput) || id.x >= arrayLength(&kernelOutput)) { return; }
+${body}
+}`;
+    }
+    values["@shader"] = this.visibleShader(options.shader ? this.shaderText(options.shader) : shader);
+    const source = options.shader ? options.shaderMode === '"source"' : level === 0;
+    const adapter = source && !options.shader ? `.text.split(${JSON.stringify(BINDINGS_END)})[1]` : "";
+    const customAdapter = source && options.shader && this.shaderText(options.shader).includes(BINDINGS_END) ? `.text.split(${JSON.stringify(BINDINGS_END)})[1]` : "";
+    return { template: `${prefix}compute ${hole("@program")} {
+  wgsl: ${hole("@shader")}${adapter}${customAdapter}
+${source ? "  source: true\n" : ""}  input: ${hole("input")}
+${reads}${uniforms}  output: ${hole("output")}
+  workgroupSize: ${hole("workgroupSize")}
+}`, values };
+  }
+  visibleShader(text) {
+    const escaped = text.replace(/`/g, "\\`").replace(/\$\{/g, "\\${");
+    return `wgsl\`${text.startsWith("\n") ? "" : "\n"}${escaped}${text.endsWith("\n") ? "" : "\n"}\``;
+  }
+  shaderText(text) {
+    const ts = this.ts;
+    const file = ts.createSourceFile("prefab-shader.ts", `const shader = (${text});`, ts.ScriptTarget.Latest, true);
+    if (file.parseDiagnostics.length || file.statements.length !== 1) throw new Error("shader must be a literal WGSL string");
+    let node = file.statements[0].declarationList.declarations[0].initializer;
+    while (ts.isParenthesizedExpression(node)) node = node.expression;
+    if (ts.isTaggedTemplateExpression(node) && ts.isIdentifier(node.tag) && node.tag.text === "wgsl" && ts.isNoSubstitutionTemplateLiteral(node.template)) return (node.template.rawText ?? node.template.text).replace(/\\`/g, "`").replace(/\\\$\{/g, "${");
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "wgsl" && node.arguments.length >= 1 && node.arguments.length <= 2 && node.arguments.every((arg) => ts.isStringLiteral(arg))) return node.arguments[0].text;
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+    throw new Error("shader must be a literal WGSL string, wgsl`...`, or normalized wgsl(string, label); interpolation and executable shader loaders are not allowed");
+  }
+  /** AST-only numeric map translation with no free captures (use scale/combine for data). */
+  math(text) {
+    const ts = this.ts;
+    const node = this.expression(text);
+    const expression = (part) => {
+      if (ts.isParenthesizedExpression(part)) return `(${expression(part.expression)})`;
+      if (ts.isNumericLiteral(part)) return `${Number(part.text).toExponential()}`;
+      if (ts.isIdentifier(part) && ["value", "index"].includes(part.text)) return part.text;
+      if (ts.isPropertyAccessExpression(part) && part.getText() === "Math.PI") return "3.141592653589793";
+      if (ts.isPrefixUnaryExpression(part) && [ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken].includes(part.operator)) return `(${part.operator === ts.SyntaxKind.MinusToken ? "-" : ""}${expression(part.operand)})`;
+      if (ts.isBinaryExpression(part) && ["+", "-", "*", "/"].includes(part.operatorToken.getText())) return `(${expression(part.left)} ${part.operatorToken.getText()} ${expression(part.right)})`;
+      if (ts.isCallExpression(part)) {
+        const name = part.expression.getText().replace(/^Math\./, "");
+        const arity = ["pow", "atan2", "min", "max"].includes(name) ? 2 : ["clamp", "mix"].includes(name) ? 3 : 1;
+        if (part.arguments.length !== arity) throw new Error(`Prefab map ${name} needs ${arity} arguments`);
+        const args = part.arguments.map(expression);
+        return name === "round" ? `floor(${args[0]} + 0.5)` : `${name}(${args.join(", ")})`;
+      }
+      throw new Error(`Prefab map supports value/index, arithmetic and numeric math intrinsics only: ${part.getText()}`);
+    };
+    return expression(node).replace(/\bvalue\b/g, "f32(kernelInput[id.x])").replace(/\bindex\b/g, "f32(id.x)");
+  }
+  bars(options, level, id2, namedOutput = false) {
+    const values = { ...options, "@barsProgram": `${id2}_render`, "@barsParams": `${id2}_view` };
+    const fragment = `@fragment fn fragmentMain(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+let n = arrayLength(&values);
+if (n == 0u) { return vec4<f32>(0.04, 0.06, 0.08, 1.0); }
+let x = p.x / max(view.width, 1.0) * f32(n);
+let i = min(u32(x), n - 1u);
+let h = clamp(f32(values[i]) * view.gain, 0.0, 1.0);
+let y = 1.0 - p.y / max(view.height, 1.0);
+if (fract(x) < 1.0 - clamp(view.gap, 0.0, 1.0) && y <= h) { return vec4<f32>(0.1, 0.8, 0.55, 1.0); }
+return vec4<f32>(0.04, 0.06, 0.08, 1.0);
+}`;
+    const vertex = `@vertex fn vertexMain(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+let p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+return vec4<f32>(p[i], 0.0, 1.0);
+}
+`;
+    const declarations = "@group(0) @binding(0) var<storage, read> values: array<f32>;\nstruct Params_view { gain: f32, width: f32, height: f32, gap: f32, };\n@group(0) @binding(1) var<uniform> view: Params_view;";
+    values["@barsShader"] = this.visibleShader(options.shader ? this.shaderText(options.shader) : level === 0 ? declarations + BINDINGS_END + vertex + fragment : fragment);
+    const full = options.shader ? options.shaderMode === '"source"' : level === 0;
+    const adapter = full && this.shaderText(values["@barsShader"]).includes(BINDINGS_END) ? `.text.split(${JSON.stringify(BINDINGS_END)})[1]` : "";
+    const keys = ["gain", "width", "height", "gap"];
+    const prefix = level === 2 ? "" : `gpuStruct ${hole("@barsParams")} {
+${keys.map((key) => `  ${key}: f32 = ${hole(key)}`).join("\n")}
+}
+`;
+    const uniforms = level === 2 ? `{ ${keys.map((key) => `${key}: (${hole(key)})`).join(", ")} }` : hole("@barsParams");
+    return { template: `${prefix}renderGPU ${hole(namedOutput && options.output ? "output" : "@barsProgram")} {
+  wgsl: ${hole("@barsShader")}${adapter}
+  reads: { values: ${hole("input")} }
+  uniforms: { view: ${uniforms} }
+  canvas: ${hole("canvas")}
+${full ? '  vertexEntry: "vertexMain"\n' : ""}  count: 3
+}`, values };
+  }
+};
+
+// src/dependencies/Code/DSL/VerbatimTypeScript.ts
+function encodeCodeUnits(value) {
+  let result = "";
+  for (let i = 0; i < value.length; i++) result += value.charCodeAt(i).toString(16).padStart(4, "0");
+  return result;
+}
+function decodeCodeUnits(value) {
+  if (!/^(?:[\da-f]{4})*$/i.test(value)) throw new Error("Invalid encoded TypeScript payload");
+  let result = "";
+  for (let i = 0; i < value.length; i += 4) result += String.fromCharCode(parseInt(value.slice(i, i + 4), 16));
+  return result;
+}
+function dslTokens(source, ts, trivia = false) {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, source);
+  const tokens = [];
+  let previous = "", expression = true;
+  const parens = [];
+  for (let kind = scanner.scan(); kind !== ts.SyntaxKind.EndOfFileToken; kind = scanner.scan()) {
+    const start2 = scanner.getTokenPos();
+    if (kind >= ts.SyntaxKind.FirstTriviaToken && kind <= ts.SyntaxKind.LastTriviaToken) {
+      if (trivia) tokens.push({ kind, start: start2, end: scanner.getTextPos(), text: scanner.getTokenText() });
+      continue;
+    }
+    if (source.startsWith('"""', start2)) {
+      let end2 = start2 + 3;
+      for (; end2 < source.length; end2++) {
+        if (source[end2] === "\\") {
+          end2++;
+          continue;
+        }
+        if (source.startsWith('"""', end2)) {
+          end2 += 3;
+          break;
+        }
+      }
+      scanner.setTextPos(Math.min(end2, source.length));
+      kind = ts.SyntaxKind.StringLiteral;
+    } else if (kind === ts.SyntaxKind.TemplateHead) {
+      const prefix = "const __dsl_value = ";
+      const file = ts.createSourceFile("dsl-template.ts", prefix + source.slice(start2), ts.ScriptTarget.Latest, true);
+      const statement = file.statements[0];
+      if (statement && ts.isVariableStatement(statement)) {
+        const initializer = statement.declarationList.declarations[0]?.initializer;
+        if (initializer && ts.isTemplateExpression(initializer)) scanner.setTextPos(start2 + initializer.end - prefix.length);
+      }
+    } else if ((kind === ts.SyntaxKind.SlashToken || kind === ts.SyntaxKind.SlashEqualsToken) && expression) {
+      kind = scanner.reScanSlashToken();
+    }
+    const end = scanner.getTextPos(), text = source.slice(start2, end);
+    tokens.push({ kind, start: start2, end, text });
+    if (text === "(") {
+      parens.push(/^(?:if|while|for|with|switch|catch)$/.test(previous));
+      expression = true;
+    } else if (text === ")") expression = parens.pop() ?? false;
+    else expression = !(kind === ts.SyntaxKind.Identifier || kind === ts.SyntaxKind.StringLiteral || kind === ts.SyntaxKind.NumericLiteral || kind === ts.SyntaxKind.BigIntLiteral || kind === ts.SyntaxKind.RegularExpressionLiteral || kind === ts.SyntaxKind.NoSubstitutionTemplateLiteral || kind === ts.SyntaxKind.TemplateHead || /^(?:\]|\+\+|--|true|false|null|this|super)$/.test(text));
+    previous = text;
+  }
+  return tokens;
+}
+var VerbatimTypeScript = class {
+  static {
+    this.marker = "__DSL_VERBATIM_TS_V1_";
+  }
+  static regions(source, ts) {
+    const tokens = dslTokens(source, ts);
+    const regions = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i], previous = tokens[i - 1];
+      if (token.kind !== ts.SyntaxKind.Identifier || token.text !== "typescript" || tokens[i + 1]?.text !== "{") continue;
+      if (previous && !/^(?:;|\{|\})$/.test(previous.text) && !/[\r\n]/.test(source.slice(previous.end, token.start))) continue;
+      if (previous?.text === "." || previous?.text === "?.") continue;
+      const open = tokens[i + 1].start;
+      const file = ts.createSourceFile("verbatim.ts", source.slice(open), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+      const block = file.statements[0];
+      const children = block && ts.isBlock(block) ? block.getChildren(file) : [];
+      const close = children[children.length - 1];
+      if (!close || close.kind !== ts.SyntaxKind.CloseBraceToken || close.end <= 1) throw new Error(`Unclosed typescript block at UTF-16 offset ${token.start}`);
+      const diagnostics = file.parseDiagnostics;
+      const invalid = diagnostics.find((diagnostic) => (diagnostic.start ?? 0) < block.end);
+      if (invalid) throw new Error(`Invalid typescript block at UTF-16 offset ${token.start}: ${ts.flattenDiagnosticMessageText(invalid.messageText, " ")}`);
+      const contentStart = open + 1, contentEnd = open + close.getStart(file);
+      const end = open + block.end;
+      regions.push({ start: token.start, end, contentStart, contentEnd, code: source.slice(contentStart, contentEnd) });
+      while (tokens[i + 1] && tokens[i + 1].start < end) i++;
+    }
+    return regions;
+  }
+  /** Replace each block with a single safe marker plus its original newline sequences. */
+  static protect(source, ts) {
+    let result = source;
+    for (const region of this.regions(source, ts).reverse()) {
+      const padding = source.slice(region.start, region.end).match(/\r\n|\r|\n/g)?.join("") ?? "";
+      result = result.slice(0, region.start) + this.marker + encodeCodeUnits(region.code) + "__" + padding + result.slice(region.end);
+    }
+    return result;
+  }
+  static decodeLine(line) {
+    const match = /^\s*__DSL_VERBATIM_TS_V1_((?:[\da-f]{4})*)__\s*;?\s*$/i.exec(line);
+    return match ? decodeCodeUnits(match[1]) : void 0;
+  }
+  /** Inspect syntax, never strings/comments or evaluated values, for parser declaration state. */
+  static inspect(code, ts) {
+    const file = ts.createSourceFile("verbatim-inspect.ts", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const declared = /* @__PURE__ */ new Set(), kernels = /* @__PURE__ */ new Set(), steps = /* @__PURE__ */ new Set();
+    const controls = [];
+    const binding = (name) => {
+      if (ts.isIdentifier(name)) declared.add(name.text);
+      else for (const element of name.elements) if (ts.isBindingElement(element)) binding(element.name);
+    };
+    const call = (name, expression) => {
+      if (!expression) return;
+      while (ts.isParenthesizedExpression(expression) || ts.isAwaitExpression(expression)) expression = expression.expression;
+      if (!ts.isCallExpression(expression) || !ts.isPropertyAccessExpression(expression.expression)) return;
+      const access = expression.expression, receiver = access.expression;
+      if (!ts.isIdentifier(receiver)) return;
+      if (receiver.text === "htmlUI" && access.name.text === "control") {
+        const [kind, id2] = expression.arguments;
+        if (kind && id2 && ts.isStringLiteralLike(kind) && ts.isStringLiteralLike(id2)) controls.push({ name, kind: kind.text, id: id2.text });
+      }
+      if (receiver.text === "htmlUI" && access.name.text === "step") steps.add(name);
+      if (receiver.text === "computeRuntime" && access.name.text === "kernel") kernels.add(name);
+    };
+    const visit = (node, topLevel = false) => {
+      if (ts.isVariableStatement(node)) {
+        for (const declaration of node.declarationList.declarations) {
+          if (topLevel || !(node.declarationList.flags & ts.NodeFlags.BlockScoped)) {
+            binding(declaration.name);
+            if (ts.isIdentifier(declaration.name)) call(declaration.name.text, declaration.initializer);
+          }
+        }
+      }
+      if (ts.isVariableDeclarationList(node) && !ts.isVariableStatement(node.parent) && !(node.flags & ts.NodeFlags.BlockScoped)) {
+        for (const declaration of node.declarations) {
+          binding(declaration.name);
+          if (ts.isIdentifier(declaration.name)) call(declaration.name.text, declaration.initializer);
+        }
+      }
+      if (topLevel && (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isEnumDeclaration(node)) && node.name) declared.add(node.name.text);
+      if (topLevel && ts.isExpressionStatement(node) && ts.isBinaryExpression(node.expression)) {
+        const assignment = node.expression;
+        if (assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(assignment.left)) call(assignment.left.text, assignment.right);
+      }
+      if (ts.isFunctionLike(node) || ts.isClassLike(node)) return;
+      ts.forEachChild(node, (child) => visit(child));
+    };
+    for (const statement of file.statements) visit(statement, true);
+    return { declared: [...declared], controls, kernels: [...kernels], steps: [...steps] };
+  }
+};
+
+// src/dependencies/Code/DSL/SourceProjection.ts
+var TypeScript = __toESM(require("typescript"));
+var metadataHeader = "/*__DSLProjection_v1\n";
+var SourceProjection = class {
+  /** Smallest first; omit offset to enumerate all owners. Buffered bodies have no child owners. */
+  static candidates(source, offset, ts = TypeScript) {
+    if (offset !== void 0) this.checkRange(source, { start: offset, end: offset });
+    const tokens = dslTokens(source, ts), raw = VerbatimTypeScript.regions(source, ts);
+    if (offset !== void 0 && raw.some((region) => this.contains(source, region, offset))) return [];
+    const rawAt = new Map(raw.map((region) => [region.start, region]));
+    const pairs = /* @__PURE__ */ new Map(), stack = [];
+    const opens = /* @__PURE__ */ new Map([["{", "}"], ["(", ")"], ["[", "]"]]);
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (opens.has(token.text)) stack.push(i);
+      else if (["}", ")", "]"].includes(token.text)) {
+        const open = stack.pop();
+        if (open !== void 0 && opens.get(tokens[open].text) === token.text) pairs.set(open, i);
+      }
+    }
+    const result = [];
+    const lineBreak = (left, right) => /[\r\n]/.test(source.slice(left.end, right.start));
+    const isBlock = (header) => {
+      if (/^(?:uniforms|rebind|framebuffer|attributes|let|var)\b/.test(header) && !/=/.test(header)) return true;
+      if (/^\w+\s*=\s*(?:uniforms|rebind|framebuffer|attributes)\b/.test(header)) return true;
+      if (/^(?:if|else|while|for|switch|try|catch|finally|function|class)\b/.test(header)) return true;
+      if (/\.(?:onInput|onChange|onClick)\s*=/.test(header)) return true;
+      return !/[=]/.test(header);
+    };
+    const buffered = (header) => /^(?:compute|renderGPU|gpuStruct|program|resource|rebind|framebuffer|unbindFBO|uniforms|attributes|drawPoints|drawLineStrip|drawLineLoop|drawLines|drawTriangleStrip|drawTriangleFan|drawTriangles|let|var|const|function|class)\b/i.test(header) || /^\w+\s*=\s*(?:uniforms|rebind|framebuffer|attributes)\b/.test(header) || // Parameterized DSL functions buffer their bodies before expansion at their call sites.
+    /^(?!(?:if|while|for|switch|catch)\b)[A-Za-z_$][\w$]*\s*\([^)]*\S[^)]*\)\s*$/.test(header);
+    const collect = (from, to) => {
+      for (let i = from; i < to; ) {
+        if ([";", "}"].includes(tokens[i].text)) {
+          i++;
+          continue;
+        }
+        const startIndex = i, start2 = tokens[i].start;
+        const rawRegion = rawAt.get(start2);
+        if (rawRegion) {
+          while (i < to && tokens[i].start < rawRegion.end) i++;
+          continue;
+        }
+        const lineEnd = source.indexOf("\n", start2);
+        const marker = /^<(?:\/)?[A-Za-z_][\w-]*(?:\/)?>\s*(?:\r?$)/.test(source.slice(start2, lineEnd < 0 ? source.length : lineEnd));
+        if (marker) {
+          while (i < to && (lineEnd < 0 || tokens[i].start < lineEnd)) i++;
+          continue;
+        }
+        let blockOpen = -1, blockClose = -1;
+        let endIndex = i;
+        for (let j = i; j < to; j++) {
+          const token = tokens[j];
+          const paired = pairs.get(j);
+          if (paired !== void 0 && paired < to) {
+            if (token.text === "{" && isBlock(source.slice(start2, token.start).trim())) {
+              blockOpen = j;
+              blockClose = paired;
+              endIndex = paired;
+              if (tokens[paired + 1]?.text === ";") endIndex++;
+              break;
+            }
+            j = paired;
+          }
+          endIndex = j;
+          if (tokens[j].text === ";" || j + 1 >= to || lineBreak(tokens[j], tokens[j + 1])) break;
+        }
+        const segments = blockOpen < 0 ? [] : [{ open: blockOpen, close: blockClose }];
+        const header = source.slice(start2, blockOpen < 0 ? tokens[endIndex].end : tokens[blockOpen].start).trim();
+        const clause = /^if\b/.test(header) ? /^(?:else)$/ : /^try\b/.test(header) ? /^(?:catch|finally)$/ : void 0;
+        while (clause && clause.test(tokens[endIndex + 1]?.text ?? "")) {
+          let open = endIndex + 2;
+          for (; open < to && tokens[open].text !== "{"; open++) {
+            const pair = pairs.get(open);
+            if (pair !== void 0 && tokens[open].text === "(") open = pair;
+            else if ([";", "}"].includes(tokens[open].text)) break;
+          }
+          const close = pairs.get(open);
+          if (tokens[open]?.text !== "{" || close === void 0 || close >= to) break;
+          segments.push({ open, close });
+          endIndex = close;
+        }
+        const end = tokens[endIndex].end;
+        const candidate = { start: start2, end, kind: blockOpen < 0 ? "statement" : "block", label: header.split(/\r?\n/, 1)[0] };
+        result.push(candidate);
+        if (blockOpen >= 0 && !buffered(header)) for (const segment of segments) collect(segment.open + 1, segment.close);
+        i = Math.max(startIndex + 1, endIndex + 1);
+      }
+    };
+    collect(0, tokens.length);
+    return result.filter((candidate) => offset === void 0 || this.contains(source, candidate, offset)).sort((left, right) => left.end - left.start - (right.end - right.start) || left.start - right.start);
+  }
+  static find(source, offset, ts = TypeScript) {
+    return this.candidates(source, offset, ts)[0];
+  }
+  /** Nonempty ranges are resolved atomic owners, including full tracked prefab regions. */
+  static async project(source, ranges, compile) {
+    const resolved = ranges.map((range) => {
+      this.checkRange(source, range);
+      if (range.start !== range.end) return { start: range.start, end: range.end };
+      const candidate = this.find(source, range.start);
+      if (!candidate) throw new Error(`No executable DSL operation at UTF-16 offset ${range.start}`);
+      return { start: candidate.start, end: candidate.end };
+    });
+    const unique = resolved.filter((range, index) => !resolved.slice(0, index).some((other) => other.start === range.start && other.end === range.end));
+    unique.sort((left, right) => left.start - right.start);
+    for (let i = 1; i < unique.length; i++) {
+      if (unique[i].start < unique[i - 1].end) throw new Error("Projection ranges overlap; choose independent operations");
+    }
+    const existing = VerbatimTypeScript.regions(source, TypeScript);
+    for (const range of unique) {
+      if (existing.some((region) => range.start < region.end && range.end > region.start)) throw new Error("Selection contains an existing typescript block; restore it first");
+      this.checkOwner(source, range);
+    }
+    if (!unique.length) return [];
+    let serial = 0;
+    while (source.includes(`__ProjectionStart_${serial}`) || source.includes(`__ProjectionEnd_${serial}`)) serial++;
+    const names = unique.map(() => {
+      let name = serial;
+      while (source.includes(`__ProjectionStart_${name}`) || source.includes(`__ProjectionEnd_${name}`)) name++;
+      serial = name + 1;
+      return { start: `__ProjectionStart_${name}`, end: `__ProjectionEnd_${name}` };
+    });
+    let anchored = source;
+    for (let i = unique.length - 1; i >= 0; i--) {
+      const range = unique[i], name = names[i];
+      anchored = anchored.slice(0, range.start) + `
+<${name.start}>
+` + source.slice(range.start, range.end) + `
+<${name.end}>
+` + anchored.slice(range.end);
+    }
+    const generated = await compile(anchored);
+    return unique.map((range, index) => {
+      const emittedTS = this.between(generated, names[index].start, names[index].end);
+      if (!this.hasStatements(emittedTS)) throw new Error(`Selected DSL operation at ${range.start} emits no executable TypeScript (compile-time-only directive)`);
+      const original = source.slice(range.start, range.end);
+      const snapshot = { version: 1, original, emittedTS, checksum: this.checksum(original, emittedTS) };
+      const payload = encodeCodeUnits(JSON.stringify(snapshot));
+      const chunks = payload.match(/.{1,240}/g) ?? [];
+      const text = `typescript {
+${metadataHeader}${chunks.join("\n")}
+*/
+${emittedTS}
+}`;
+      VerbatimTypeScript.regions(text, TypeScript);
+      return { ...range, text };
+    });
+  }
+  static inspectProjection(source, offset) {
+    this.checkRange(source, { start: offset, end: offset });
+    const region = VerbatimTypeScript.regions(source, TypeScript).find((value) => this.contains(source, value, offset));
+    if (!region) return;
+    const decoded = this.snapshot(region.code);
+    if (!decoded) return;
+    const rawTS = region.code.slice(decoded.end);
+    const framing = /\r?\n$/.exec(rawTS);
+    if (!framing) throw new Error("Projection framing changed; raw TypeScript was retained");
+    const raw = rawTS.slice(0, -framing[0].length);
+    return {
+      start: region.start,
+      end: region.end,
+      contentStart: region.contentStart,
+      contentEnd: region.contentEnd,
+      original: decoded.value.original,
+      emittedTS: decoded.value.emittedTS,
+      rawTS: raw,
+      unchanged: this.normalizeNewlines(raw) === this.normalizeNewlines(decoded.value.emittedTS)
+    };
+  }
+  /** Dependency view only. Compilation must continue to use the actual, possibly edited raw body. */
+  static originalView(source) {
+    let result = source;
+    for (const region of VerbatimTypeScript.regions(source, TypeScript).reverse()) {
+      const snapshot = this.snapshot(region.code);
+      if (snapshot) result = result.slice(0, region.start) + snapshot.value.original + result.slice(region.end);
+    }
+    return result;
+  }
+  /** Exact restore needs no compiler; changed raw code is never silently discarded. */
+  static async restore(source, offset, compile) {
+    const projection = this.inspectProjection(source, offset);
+    if (!projection) throw new Error("No saved DSL projection at this position");
+    if (projection.unchanged) return { start: projection.start, end: projection.end, text: projection.original };
+    if (!compile) throw new Error("Raw TypeScript changed; a compiler is required for safe restoration");
+    const original = this.mappedMutation(projection.original, this.normalizeNewlines(projection.emittedTS), this.normalizeNewlines(projection.rawTS));
+    if (original === void 0) throw new Error("Raw TypeScript edits cannot be mapped uniquely to DSL; raw code was retained");
+    const restored = source.slice(0, projection.start) + original + source.slice(projection.end);
+    const rawCode = await compile(source);
+    const restoredCode = await compile(restored);
+    if (this.canonical(rawCode) !== this.canonical(restoredCode)) throw new Error("Restored DSL does not compile to the edited TypeScript; raw code was retained");
+    return { start: projection.start, end: projection.end, text: original };
+  }
+  static checkRange(source, range) {
+    if (!Number.isInteger(range.start) || !Number.isInteger(range.end) || range.start < 0 || range.end < range.start || range.end > source.length) throw new Error("Invalid UTF-16 projection range");
+    for (const offset of [range.start, range.end]) {
+      if (offset > 0 && /[\uD800-\uDBFF]/.test(source[offset - 1]) && /[\uDC00-\uDFFF]/.test(source[offset] ?? "")) throw new Error("Projection range splits a UTF-16 surrogate pair");
+    }
+  }
+  static contains(source, range, offset) {
+    if (offset >= range.start && offset <= range.end) return true;
+    const lineStart = source.lastIndexOf("\n", range.start - 1) + 1;
+    return offset >= lineStart && offset < range.start && /^[\t \r]*$/.test(source.slice(lineStart, range.start));
+  }
+  static checkOwner(source, range) {
+    const tokens = dslTokens(source, TypeScript);
+    if (!source.slice(range.start, range.end).trim()) throw new Error("An empty selection is not executable DSL");
+    if (tokens.some((token) => token.start < range.start && token.end > range.start || token.start < range.end && token.end > range.end)) throw new Error("Projection selection cuts through a source token");
+    const owners = this.candidates(source);
+    const contained = owners.filter((owner) => range.start <= owner.start && range.end >= owner.end);
+    let enclosed = false;
+    for (const owner of owners) {
+      const intersects = range.start < owner.end && range.end > owner.start;
+      const contains = range.start <= owner.start && range.end >= owner.end;
+      const inside = owner.start <= range.start && owner.end >= range.end;
+      if (intersects && !contains && !inside) throw new Error("Projection selection cuts through an executable operation");
+      if (inside && !contains) enclosed = true;
+    }
+    if (enclosed && tokens.some((token) => token.start >= range.start && token.end <= range.end && !contained.some((owner) => owner.start <= token.start && owner.end >= token.end))) throw new Error("Select complete executable owners, not a buffered option or expression");
+  }
+  static snapshot(code) {
+    const start2 = /^\s*/.exec(code)[0].length;
+    const header = /^\/\*__DSLProjection_v1\r?\n/.exec(code.slice(start2));
+    if (!header) {
+      if (code.slice(start2).startsWith("/*__DSLProjection_")) throw new Error("Unsupported or damaged DSL projection metadata");
+      return;
+    }
+    const close = code.indexOf("*/", start2 + header[0].length);
+    const following = close < 0 ? null : /^\r?\n/.exec(code.slice(close + 2));
+    if (!following) throw new Error("Damaged DSL projection metadata");
+    const encoded = code.slice(start2 + header[0].length, close).replace(/\r?\n/g, "");
+    let value;
+    try {
+      value = JSON.parse(decodeCodeUnits(encoded));
+    } catch {
+      throw new Error("Damaged DSL projection metadata; raw TypeScript was retained");
+    }
+    if (value?.version !== 1 || typeof value.original !== "string" || typeof value.emittedTS !== "string") throw new Error("Unsupported DSL projection metadata");
+    if (value.checksum !== this.checksum(value.original, value.emittedTS)) throw new Error("Damaged DSL projection metadata checksum; raw TypeScript was retained");
+    return { value, end: close + 2 + following[0].length };
+  }
+  static normalizeNewlines(source) {
+    return source.replace(/\r\n/g, "\n");
+  }
+  /** Detect accidental changes to valid JSON/hex too; this is integrity checking, not authentication. */
+  static checksum(original, emittedTS) {
+    const serialized = JSON.stringify([1, original, emittedTS]);
+    let hash = 2166136261;
+    for (let i = 0; i < serialized.length; i++) hash = Math.imul(hash ^ serialized.charCodeAt(i), 16777619);
+    return (hash >>> 0).toString(16).padStart(8, "0");
+  }
+  static between(generated, start2, end) {
+    const comments = dslTokens(generated, TypeScript, true).filter((token) => token.kind === TypeScript.SyntaxKind.SingleLineCommentTrivia);
+    const locate = (name, closing) => {
+      const exact = `//<${closing ? "/" : ""}${name}>`;
+      const matches = comments.filter((token) => token.text.trim() === exact);
+      if (matches.length !== 1) throw new Error(`Compiler did not emit one isolated projection anchor ${exact}`);
+      return matches[0];
+    };
+    const startOpen = locate(start2, false), startClose = locate(start2, true), endOpen = locate(end, false), endClose = locate(end, true);
+    if (!(startOpen.start < startClose.start && startClose.end < endOpen.start && endOpen.end < endClose.start)) throw new Error("Compiler reordered projection anchors");
+    if (generated.slice(startOpen.end, startClose.start).trim() || generated.slice(endOpen.end, endClose.start).trim()) throw new Error("Projection anchors contain preserved generated sections");
+    const lineEnd = generated.indexOf("\n", startClose.end);
+    const endLine = generated.lastIndexOf("\n", endOpen.start) + 1;
+    if (lineEnd < 0 || endLine < lineEnd) throw new Error("Compiler did not emit line-isolated projection anchors");
+    let code = generated.slice(lineEnd + 1, endLine);
+    if (code.endsWith("\n")) code = code.slice(0, -1);
+    return code;
+  }
+  static hasStatements(code) {
+    const file = TypeScript.createSourceFile("projection.ts", code, TypeScript.ScriptTarget.Latest, true);
+    const diagnostics = file.parseDiagnostics;
+    if (diagnostics.length) throw new Error("Compiler emitted invalid projected TypeScript");
+    return file.statements.some((statement) => !TypeScript.isEmptyStatement(statement) && !TypeScript.isNotEmittedStatement(statement));
+  }
+  static mappedMutation(original, baseline, edited) {
+    const before = dslTokens(baseline, TypeScript), after = dslTokens(edited, TypeScript);
+    if (before.length !== after.length) return;
+    const changes = before.map((token, index) => token.kind === after[index].kind && token.text === after[index].text ? -1 : index).filter((index) => index >= 0);
+    if (!changes.length) return;
+    const allowed = [TypeScript.SyntaxKind.Identifier, TypeScript.SyntaxKind.NumericLiteral, TypeScript.SyntaxKind.BigIntLiteral, TypeScript.SyntaxKind.StringLiteral, TypeScript.SyntaxKind.TrueKeyword, TypeScript.SyntaxKind.FalseKeyword];
+    const sourceTokens = dslTokens(original, TypeScript), mapped = [];
+    let patchedBaseline = baseline;
+    for (const index of changes.reverse()) {
+      const previous = before[index], next = after[index];
+      if (!allowed.includes(previous.kind) || !allowed.includes(next.kind)) return;
+      if (previous.kind !== next.kind && !(["true", "false"].includes(previous.text) && ["true", "false"].includes(next.text))) return;
+      if (before.filter((token) => token.text === previous.text).length !== 1) return;
+      const matches = sourceTokens.filter((token) => token.kind === previous.kind && token.text === previous.text);
+      if (matches.length !== 1) return;
+      mapped.push({ start: matches[0].start, end: matches[0].end, text: next.text });
+      patchedBaseline = patchedBaseline.slice(0, previous.start) + next.text + patchedBaseline.slice(previous.end);
+    }
+    if (patchedBaseline !== edited) return;
+    let patchedOriginal = original;
+    for (const edit of mapped.sort((left, right) => right.start - left.start)) patchedOriginal = patchedOriginal.slice(0, edit.start) + edit.text + patchedOriginal.slice(edit.end);
+    return patchedOriginal;
+  }
+  static canonical(code) {
+    const file = TypeScript.createSourceFile("projection-verify.ts", code, TypeScript.ScriptTarget.Latest, true);
+    const diagnostics = file.parseDiagnostics;
+    if (diagnostics.length) throw new Error("Cannot verify generated TypeScript with syntax errors; raw code was retained");
+    return TypeScript.createPrinter({ removeComments: true, newLine: TypeScript.NewLineKind.LineFeed }).printFile(file);
+  }
+};
+
+// src/dependencies/Code/WebGL/parser/webglParser.ts
+init_HtmlControls();
+init_ComputeRuntime();
 
 // src/dependencies/Code/Matrix/Matrix.mjs
 var ObjList = class _ObjList {
@@ -4059,7 +7376,7 @@ __export(capsules_exports, {
   MeshFillerProgram: () => MeshFillerProgram,
   MeshRenderingProgram: () => MeshRenderingProgram,
   SolidMeshRenderingProgram: () => SolidMeshRenderingProgram,
-  detectUse: () => detectUse4,
+  detectUse: () => detectUse6,
   id: () => id,
   register: () => register
 });
@@ -6300,7 +9617,7 @@ var MeshFillerProgram = class extends WebProgram {
   }
 };
 var id = "MeshCapsule";
-function detectUse4(source) {
+function detectUse6(source) {
   return /\b(?:MeshProgram|SolidMeshProgram|DynamicSolidMeshProgram|MeshFillerProgram|Axis3DGroup|createIdealMesh|fillMeshTexture)\b/.test(source) ? true : "Toggled";
 }
 function register(parser) {
@@ -6535,7 +9852,9 @@ var DetailedParser = class _DetailedParser {
     this.runtimeFeatures = [
       { id: "backup", detectUse, load: async () => (await Promise.resolve().then(() => (init_BackupRuntime(), BackupRuntime_exports))).runtimeFeature },
       { id: "runtimeLet", detectUse: detectUse2, load: async () => (await Promise.resolve().then(() => (init_RuntimeLetSource(), RuntimeLetSource_exports))).runtimeFeature },
-      { id: "shaderFilters", detectUse: detectUse3, load: async () => (await Promise.resolve().then(() => (init_ShaderFilterSet(), ShaderFilterSet_exports))).runtimeFeature }
+      { id: "shaderFilters", detectUse: detectUse3, load: async () => (await Promise.resolve().then(() => (init_ShaderFilterSet(), ShaderFilterSet_exports))).runtimeFeature },
+      { id: "compute", detectUse: detectUse5, load: async () => (await Promise.resolve().then(() => (init_ComputeRuntime(), ComputeRuntime_exports))).runtimeFeature },
+      { id: "html", detectUse: detectUse4, load: async () => (await Promise.resolve().then(() => (init_HtmlControls(), HtmlControls_exports))).runtimeFeature }
     ];
   }
   static {
@@ -6910,6 +10229,10 @@ var DetailedParser = class _DetailedParser {
     for (let i = 0; i < line.length - 1; i++) {
       const ch = line[i];
       const next = line[i + 1];
+      if ((inSingle || inDouble) && ch === "\\") {
+        i++;
+        continue;
+      }
       if (ch === "'" && !inDouble) inSingle = !inSingle;
       if (ch === '"' && !inSingle) inDouble = !inDouble;
       if (!inSingle && !inDouble && ch === "/" && next === "/") {
@@ -8000,6 +11323,54 @@ var DetailedParser = class _DetailedParser {
       return null;
     }
   }
+  /** Compile a numeric TS function in Node, returning WGSL and its lexical capture list. */
+  static compileComputeFunction(callback) {
+    const req = typeof require === "function" ? require : _DetailedParser.getNodeRequire();
+    if (!req) throw new Error("Compute function translation requires the Node.js parser");
+    return new ComputeFunctionCompiler(req("typescript")).compile(callback);
+  }
+  /** Describe the HTML template and native control replacements for package generation. */
+  static htmlDocument(source, prefabs = []) {
+    const req = typeof require === "function" ? require : _DetailedParser.getNodeRequire();
+    if (!req) throw new Error("HTML document generation requires the Node.js parser");
+    const ts = req("typescript");
+    const visible = _DetailedParser.verbatimSource(source);
+    const original = SourceProjection.originalView(visible);
+    const expanded = /\bprefab\b/.test(original) ? _DetailedParser.prefabEngine(prefabs).expand(original) : original;
+    const document2 = HtmlBlock.document(InlineWgsl.normalize(expanded), ts);
+    for (const region of VerbatimTypeScript.regions(visible, ts)) {
+      for (const control of VerbatimTypeScript.inspect(region.code, ts).controls) {
+        const parsed = HtmlBlock.control(`${control.name} = ${control.kind} ${JSON.stringify(control.id)} ${["Slider", "NumberSelect"].includes(control.kind) ? "0:100" : control.kind === "Select" ? "[]" : ""}`, ts);
+        if (!parsed) continue;
+        const old = document2.controls.findIndex((item) => item?.name === control.name);
+        if (old >= 0) document2.controls[old] = parsed;
+        else document2.controls.push(parsed);
+      }
+    }
+    return document2;
+  }
+  static {
+    this.supportsVerbatimTypeScript = true;
+  }
+  /** Decode protected blocks without substituting their saved higher-level source. */
+  static verbatimSource(source) {
+    return source.split("\n").map((line) => {
+      const code = VerbatimTypeScript.decodeLine(line);
+      return code === void 0 ? line : `typescript {
+${code}
+}`;
+    }).join("\n");
+  }
+  /** Restore source only for dependencies/metadata; execution always uses the visible raw TypeScript. */
+  static dependencySource(source) {
+    return SourceProjection.originalView(_DetailedParser.verbatimSource(source));
+  }
+  /** Provide the same prefab catalogue to package consumers and the editor. */
+  static prefabEngine(definitions = []) {
+    const req = typeof require === "function" ? require : _DetailedParser.getNodeRequire();
+    if (!req) throw new Error("Prefab expansion requires the Node.js parser");
+    return new PrefabEngine(req("typescript"), definitions);
+  }
   static async readFileSafe(filePath) {
     try {
       const req = _DetailedParser.getNodeRequire();
@@ -8028,7 +11399,12 @@ var DetailedParser = class _DetailedParser {
     await fs.writeFile(filePath, content, "utf8");
   }
   static normalizeToggleLines(source) {
-    return analyzeToggleLines(source).output;
+    if (/\btypescript\s*\{/.test(source)) {
+      const req = typeof require === "function" ? require : _DetailedParser.getNodeRequire();
+      if (!req) throw new Error("Verbatim TypeScript requires the Node.js parser");
+      source = VerbatimTypeScript.protect(source, req("typescript"));
+    }
+    return analyzeToggleLines(InlineWgsl.normalize(source)).output;
   }
   static async resolveParseTextImports(source, baseDir, seen = /* @__PURE__ */ new Set()) {
     const req = _DetailedParser.getNodeRequire();
@@ -8501,12 +11877,15 @@ var DetailedParser = class _DetailedParser {
     out.push(_DetailedParser.appendSemicolon(_DetailedParser.transpileExpr(line)));
     return out;
   }
-  static async transpileToFile(str, outPath, mainImportsPath, backupScopeHint, preserveGeneratedSections = true, runtimeFeatureFlags = {}, registryModules = [], externalRegistryModules = []) {
+  static async transpileToFile(str, outPath, mainImportsPath, backupScopeHint, preserveGeneratedSections = true, runtimeFeatureFlags = {}, registryModules = [], externalRegistryModules = [], compileOptions = {}) {
     const req = _DetailedParser.getNodeRequire();
     const pathMod = req ? req("path") : await import("node:path");
     const parseBaseDir = outPath ? pathMod.dirname(outPath) : void 0;
     str = await _DetailedParser.resolveParseTextImports(str, parseBaseDir);
-    _DetailedParser.activateRegistries(str, registryModules, externalRegistryModules);
+    if (/\bprefab\b/.test(str)) str = InlineWgsl.normalize(_DetailedParser.prefabEngine(compileOptions.prefabs).expand(str));
+    const dependencySource = _DetailedParser.dependencySource(str);
+    const visibleSource = _DetailedParser.verbatimSource(str);
+    _DetailedParser.activateRegistries(dependencySource + "\n" + visibleSource, registryModules, externalRegistryModules);
     let resolvedMainPath = mainImportsPath;
     if (!resolvedMainPath) {
       try {
@@ -8522,9 +11901,10 @@ var DetailedParser = class _DetailedParser {
     const processed = str.replaceAll("	", "    ");
     let lines = processed.split("\n").map((l) => _DetailedParser.stripInlineComment(l).replace(/\r/g, ""));
     const extractedShaderFilters = _DetailedParser.extractShaderFilterLines(lines);
-    _DetailedParser.loadTranspileShaderFiltersFromLines(extractedShaderFilters.filterLines);
+    const dependencyFilters = _DetailedParser.extractShaderFilterLines(InlineWgsl.normalize(dependencySource).split("\n")).filterLines;
+    _DetailedParser.loadTranspileShaderFiltersFromLines(dependencyFilters);
     const featureContext = {
-      source: lines.join("\n"),
+      source: lines.join("\n") + "\n" + dependencySource + "\n" + visibleSource,
       backupScope: _DetailedParser.inferBackupDefaultScope(str, outPath, backupScopeHint),
       shaderFilterRules: _DetailedParser.buildTranspiledShaderFilterRulesSource()
     };
@@ -8541,6 +11921,12 @@ var DetailedParser = class _DetailedParser {
     }
     lines = extractedShaderFilters.lines;
     lines = _DetailedParser.joinIndentedLines(lines);
+    const computeEnabled = enabledFeatures.some((feature) => feature.imports.some((line) => line.includes("ComputeRuntime")));
+    const htmlEnabled = enabledFeatures.some((feature) => feature.imports.some((line) => line.includes("HtmlUI")));
+    const htmlControls = /* @__PURE__ */ new Set();
+    const htmlSteps = /* @__PURE__ */ new Set();
+    const mathPrograms = /* @__PURE__ */ new Set();
+    let activeMathProgram;
     const body = [];
     const declaredVars = /* @__PURE__ */ new Set();
     _DetailedParser.transpileTexAliasToUniform = /* @__PURE__ */ new Map();
@@ -8569,10 +11955,12 @@ var DetailedParser = class _DetailedParser {
       const raw = lines[i];
       const line = _DetailedParser.stripInlineDslTags(raw.trim());
       if (!line) continue;
+      if (htmlEnabled && /^html\s+["']/.test(line)) continue;
       if (_DetailedParser.isBackupPathReplaceDirective(line)) continue;
       const marker = line.match(/^<(?:\/)?([A-Za-z_][\w-]*)(?:\/)?>$/);
       if (marker) {
         const name = marker[1];
+        if (/^__ProjectionStart_\d+$/.test(name)) insertScaffold();
         usedMarkers.add(name);
         body.push(`${ind()}//<${name}>`);
         const kept = preserved.get(name) || [];
@@ -8582,6 +11970,138 @@ var DetailedParser = class _DetailedParser {
       }
       insertScaffold();
       const currentBlock = blockStack[blockStack.length - 1];
+      const verbatim = VerbatimTypeScript.decodeLine(line);
+      if (verbatim !== void 0 && !currentBlock?.buffer) {
+        const nodeRequire = typeof require === "function" ? require : _DetailedParser.getNodeRequire();
+        if (!nodeRequire) throw new Error("Verbatim TypeScript requires the Node.js parser");
+        const info = VerbatimTypeScript.inspect(verbatim, nodeRequire("typescript"));
+        info.declared.forEach((name) => declaredVars.add(name));
+        info.controls.forEach((control) => htmlControls.add(control.name));
+        info.steps.forEach((name) => htmlSteps.add(name));
+        info.kernels.forEach((name) => {
+          mathPrograms.add(name);
+          activeMathProgram = name;
+        });
+        body.push(verbatim);
+        continue;
+      }
+      if (computeEnabled && !currentBlock?.buffer) {
+        const shaderDeclaration = /^(?:(let|const|var)\s+)?([A-Za-z_]\w*)\s*=\s*wgsl\s*\(/.exec(line);
+        if (shaderDeclaration) {
+          const [, keyword, name] = shaderDeclaration;
+          const code = line.replace(/^(?:(?:let|const|var)\s+)?[A-Za-z_]\w*\s*=/, `${declaredVars.has(name) ? name : `${keyword ?? "var"} ${name}`} =`);
+          body.push(`${ind()}${_DetailedParser.appendSemicolon(code)}`);
+          declaredVars.add(name);
+          continue;
+        }
+      }
+      if (htmlEnabled && !currentBlock?.buffer) {
+        const nodeRequire = typeof require === "function" ? require : _DetailedParser.getNodeRequire();
+        if (!nodeRequire) throw new Error("HTML DSL requires the Node parser");
+        const ts = nodeRequire("typescript");
+        if (/^html\s+["']/.test(line)) continue;
+        const control = HtmlBlock.control(line, ts);
+        if (control) {
+          if (declaredVars.has(control.name)) throw new Error(`Control variable already declared: ${control.name}`);
+          body.push(`${ind()}var ${control.name} = htmlUI.control(${JSON.stringify(control.kind)}, ${JSON.stringify(control.id)}, { ${control.options} });`);
+          declaredVars.add(control.name);
+          htmlControls.add(control.name);
+          continue;
+        }
+        const callback = HtmlBlock.callback(line);
+        if (callback) {
+          if (!callback.step && !htmlControls.has(callback.name)) throw new Error(`Event control not declared: ${callback.name}`);
+          if (callback.step && declaredVars.has(callback.name)) throw new Error(`Step already declared: ${callback.name}`);
+          const contents = ComputeBlock.take(lines, i, ts);
+          lines.splice(i + 1, contents.end - i, ...HtmlBlock.statements(contents.body, ts), "}");
+          body.push(`${ind()}${callback.header}`);
+          indent++;
+          blockStack.push({ kind: "htmlCallback", name: callback.name, ifDepth: 0, loopCount: 0 });
+          if (callback.step) {
+            declaredVars.add(callback.name);
+            htmlSteps.add(callback.name);
+          }
+          continue;
+        }
+        const stepCall = /^([A-Za-z_]\w*)\(\s*\)\s*;?$/.exec(line);
+        if (stepCall && htmlSteps.has(stepCall[1])) {
+          body.push(`${ind()}await ${stepCall[1]}();`);
+          continue;
+        }
+        const transfer = HtmlBlock.transfer(line, htmlControls, ts);
+        if (transfer) {
+          body.push(`${ind()}${transfer}`);
+          continue;
+        }
+        const configure = /^([A-Za-z_]\w*)\.(?:configure|choices)\s*\(/.exec(line);
+        if (configure && htmlControls.has(configure[1])) {
+          body.push(`${ind()}${line.replace(/;?$/, ";")}`);
+          continue;
+        }
+      }
+      if (computeEnabled && !currentBlock?.buffer) {
+        const nodeRequire = typeof require === "function" ? require : _DetailedParser.getNodeRequire();
+        if (!nodeRequire) throw new Error("compute requires the Node.js parser");
+        const ts = nodeRequire("typescript");
+        if (/^program\s+/.test(line) && line.endsWith("{")) {
+          const candidate = ComputeBlock.take(lines, i, ts);
+          if (MathProgramBlock.definition(candidate.body, ts) !== void 0) {
+            const program = MathProgramBlock.program(line, candidate.body, declaredVars, ts);
+            program.code.forEach((code) => body.push(`${ind()}${code}`));
+            mathPrograms.add(program.name);
+            activeMathProgram = program.name;
+            i = candidate.end;
+            continue;
+          }
+        }
+        const useMath = /^use\s+([A-Za-z_]\w*)\s*;?$/.exec(line);
+        if (useMath) {
+          if (mathPrograms.has(useMath[1])) {
+            activeMathProgram = useMath[1];
+            body.push(`${ind()}computeRuntime.use(${useMath[1]});`);
+            continue;
+          }
+          activeMathProgram = void 0;
+        }
+        if (activeMathProgram && /^uniforms\s*\{/.test(line)) {
+          const selection = ComputeBlock.take(lines, i, ts);
+          body.push(`${ind()}${activeMathProgram}.uniforms(() => (${MathProgramBlock.overrides(selection.body.replace(/\n/g, ","), ts)}));`);
+          i = selection.end;
+          continue;
+        }
+        const mathAssignment = MathProgramBlock.assignment(line, declaredVars, ts, String(i));
+        if (mathAssignment) {
+          mathAssignment.forEach((code) => body.push(`${ind()}${code}`));
+          continue;
+        }
+        const callback = ComputeBlock.callbackCall(lines, i, ts);
+        if (callback) {
+          body.push(`${ind()}${callback.code}`);
+          i = callback.end;
+          continue;
+        }
+        if (/^(?:compute|renderGPU)(?:\s+[A-Za-z_]\w*)?\s*\{$/.test(line) || /^gpuStruct\s+[A-Za-z_]\w*\s*\{$/.test(line)) {
+          const ts2 = nodeRequire("typescript");
+          const compute = ComputeBlock.take(lines, i, ts2);
+          const emitted = line.startsWith("gpuStruct") ? ComputeBlock.structure(line, compute.body, declaredVars, ts2) : ComputeBlock.transpile(line, compute.body, lines.join("\n"), declaredVars, ts2);
+          emitted.forEach((code) => body.push(`${ind()}${code}`));
+          i = compute.end;
+          continue;
+        }
+        if (/^gpuStruct\s+[A-Za-z_]\w*\s+from\s+/.test(line)) {
+          ComputeBlock.structure(line, void 0, declaredVars, nodeRequire("typescript")).forEach((code) => body.push(`${ind()}${code}`));
+          continue;
+        }
+        if (/^(?:let|var|const)\s+[A-Za-z_]\w*\s*=/.test(line)) {
+          const fn = ComputeBlock.functionDeclaration(lines, i, nodeRequire("typescript"));
+          if (fn) {
+            body.push(`${ind()}${fn.code}`);
+            declaredVars.add(fn.name);
+            i = fn.end;
+            continue;
+          }
+        }
+      }
       if (currentBlock?.kind === "uniforms") {
         if (line === "}") {
           blockStack.pop();
@@ -8979,6 +12499,11 @@ var DetailedParser = class _DetailedParser {
           continue;
         }
         const closing = blockStack.pop();
+        if (closing.kind === "htmlCallback") {
+          indent--;
+          body.push(`${ind()}});`);
+          continue;
+        }
         if (closing.kind === "pingpong") {
           const names = closing.swapNames || [];
           const reversed = names.flatMap((_, index) => index % 2 === 0 ? [] : [names[index], names[index - 1]]);
@@ -9045,15 +12570,15 @@ var DetailedParser = class _DetailedParser {
     fileLines.push(...body);
     fileLines.push("");
     const result = fileLines.join("\n");
-    await _DetailedParser.writeFileSafe(outPath, result);
+    if (!compileOptions.emitOnly) await _DetailedParser.writeFileSafe(outPath, result);
     return result;
   }
   /**
    * Método principal para parsear y ejecutar la configuración del script.
    */
-  static async parse(str, gl, thiscontext, outPath, mainImportsPath, backupScopeHint, preserveGeneratedSections = true, runtimeFeatureFlags = {}, registryModules = [], externalRegistryModules = []) {
+  static async parse(str, gl, thiscontext, outPath, mainImportsPath, backupScopeHint, preserveGeneratedSections = true, runtimeFeatureFlags = {}, registryModules = [], externalRegistryModules = [], compileOptions = {}) {
     if (outPath) {
-      return await _DetailedParser.transpileToFile(str, outPath, mainImportsPath, backupScopeHint, preserveGeneratedSections, runtimeFeatureFlags, registryModules, externalRegistryModules);
+      return await _DetailedParser.transpileToFile(str, outPath, mainImportsPath, backupScopeHint, preserveGeneratedSections, runtimeFeatureFlags, registryModules, externalRegistryModules, compileOptions);
     }
     str = await _DetailedParser.resolveParseTextImports(str);
     _DetailedParser.activateRegistries(str, thiscontext?.registryModules, externalRegistryModules);
@@ -9530,7 +13055,7 @@ var DetailedParser = class _DetailedParser {
    */
   static async parseObjectDef(line) {
     line = _DetailedParser.normalizeObjectName(line);
-    const IDENT = /^[a-zA-Z_]\w*$/;
+    const IDENT2 = /^[a-zA-Z_]\w*$/;
     let isEscapedFunction = false;
     const extractAliasesAndCore = (rawLine) => {
       let aliases2 = [];
@@ -9561,7 +13086,7 @@ var DetailedParser = class _DetailedParser {
     const destructMatch = core.match(/^\[\s*([^\]]+)\s*\]\s*=/);
     let workingCore = core;
     if (destructMatch) {
-      destructuredVars = destructMatch[1].split(",").map((v) => v.trim()).filter((v) => IDENT.test(v));
+      destructuredVars = destructMatch[1].split(",").map((v) => v.trim()).filter((v) => IDENT2.test(v));
       workingCore = core.slice(destructMatch[0].length).trim();
     }
     const trimmed = workingCore.trim();

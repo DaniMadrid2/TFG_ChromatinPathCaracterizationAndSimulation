@@ -7,6 +7,8 @@
     "build": "tsc -p tsconfig.json",
     "build:package": "node package/build.cjs",
     "test:package": "node --test package/cli.test.cjs package/tutorial.test.cjs",
+    "test:webgpu": "node --test package/webgpu.test.cjs package/compute.test.cjs package/kernel.test.cjs package/html.test.cjs",
+    "test:propagation": "node --test package/inline-wgsl.test.cjs package/prefabs.test.cjs package/source-projection.test.cjs package/propagation.test.cjs",
     "watch": "tsc -p tsconfig.json -w",
     "tailwind": "npx tailwindcss -c ./tailwind.config.js -i ./src/dependencies/static/tailwind.input.css -o ./src/dependencies/static/main.css",
     "tailwind:watch": "npx tailwindcss -c ./tailwind.config.js -i ./src/dependencies/static/tailwind.input.css -o ./src/dependencies/static/main.css --watch",
@@ -19,7 +21,9 @@
   "devDependencies": {
     "@tailwindcss/typography": "^0.5.16",
     "@types/node": "^25.5.2",
+    "@webgpu/types": "^0.1.72",
     "esbuild": "^0.28.2",
+    "parse5": "^7.3.0",
     "tailwindcss": "^3.4.17",
     "typescript": "^6.0.2"
   },

@@ -352,8 +352,9 @@ test('runtime implementations own their detection and packaged contracts', async
   await fs.access(path.join(bundled, 'parser', 'registryModules', 'types.ts'));
   await temporaryWorkspace(async (root) => {
     const { DetailedParser } = await loadParser(root);
-    assert.equal(DetailedParser.runtimeFeatures.length, 3);
+    assert.deepEqual(DetailedParser.runtimeFeatures.map((feature) => feature.id), ['backup', 'runtimeLet', 'shaderFilters', 'compute', 'html']);
     assert.equal(DetailedParser.runtimeFeatures[0].detectUse({ source: 'backUp: /x/' }), true);
+    assert.equal(DetailedParser.runtimeFeatures[3].detectUse({ source: 'compute result {\n function: "value * 2"\n}' }), true);
   });
 });
 

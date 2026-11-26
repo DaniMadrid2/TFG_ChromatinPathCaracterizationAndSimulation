@@ -16,10 +16,10 @@ test('tutorial chapters copy once and parse with the bundled parser', async (t) 
         assert.ok((await fs.readdir(path.join(folder, 'glsl'))).length);
         await assert.rejects(tutorial({ chapter, cwd, output: { write() {} } }), /ya existe/);
         const result = spawnSync(process.execPath, [path.resolve(__dirname, '../dist/cli.cjs'), 'parse', '.'], {
-          cwd: folder, encoding: 'utf8', timeout: 30000,
+          cwd: folder, encoding: 'utf8', timeout: chapter === 18 ? 120000 : 30000,
         });
         assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-        await fs.access(path.join(folder, 'generated', 'generatedParserC1.js'));
+        await fs.access(path.join(folder, 'generated', chapter === 18 ? 'generatedParserscale3.js' : 'generatedParserC1.js'));
       });
     }
   } finally {

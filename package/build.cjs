@@ -36,12 +36,20 @@ async function main() {
     platform: 'node',
     format: 'cjs',
     target: 'node20',
+    external: ['typescript'],
     metafile: true,
     logLevel: 'warning',
+  });
+  const editorCore = await esbuild.build({
+    stdin: { contents: 'import * as ts from "typescript"; export const typescript = ts; export * from "./prefabs/PrefabEngine.ts"; export * from "./prefabs/PrefabRecognizer.ts"; export * from "./SourceProjection.ts"; export * from "./VerbatimTypeScript.ts"; export * from "./InlineWgsl.ts";', resolveDir: path.join(source, 'Code', 'DSL'), loader: 'ts' },
+    outfile: path.join(output, 'prefabs.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node20', external: ['typescript'], metafile: true,
   });
   const browser = await esbuild.build({
     entryPoints: [
       path.join(source, 'Code', 'WebGL', 'webglMan.ts'),
+      path.join(source, 'Code', 'WebGPU', 'webgpuMan.ts'),
+      path.join(source, 'Code', 'WebGPU', 'ComputeRuntime.ts'),
+      path.join(source, 'Code', 'HTML', 'HtmlControls.ts'),
       path.join(source, 'Code', 'WebGL', 'runtime', 'BackupRuntime.ts'),
       path.join(source, 'Code', 'WebGL', 'runtime', 'RuntimeLetSource.ts'),
       path.join(source, 'Code', 'WebGL', 'runtime', 'ShaderFilterSet.ts'),
@@ -69,9 +77,11 @@ async function main() {
   });
   const files = new Set([
     ...Object.keys(parser.metafile.inputs),
+    ...Object.keys(editorCore.metafile.inputs),
     ...Object.keys(browser.metafile.inputs),
     ...Object.keys(localOverrideDependencies.metafile.inputs),
   ]);
+  files.add(path.join(source, 'Code', 'DSL', 'README.md'));
   for (const relative of files) {
     const absolute = path.resolve(root, relative);
     if (!absolute.startsWith(source + path.sep)) continue;
@@ -93,11 +103,27 @@ async function main() {
   const lodSource = await fs.readFile(path.join(parserRoot, 'StableMeshLOD.ts'), 'utf8');
   const lodJs = await esbuild.transform(lodSource, { loader: 'ts', format: 'esm', target: 'es2020' });
   await fs.writeFile(path.join(output, 'lib', 'Code', 'WebGL', 'parser', 'StableMeshLOD.js'), lodJs.code);
-  for (const name of ['cli.cjs', 'runner.cjs', 'registry-loader.cjs', 'watch.cjs', 'initializer.cjs', 'tutorial.cjs', 'README.md', 'EXTENSION_SYNTAX_PENDING.md']) {
+  const webgpuRoot = path.join(source, 'Code', 'WebGPU');
+  const webgpuTarget = path.join(output, 'lib', 'Code', 'WebGPU');
+  await fs.mkdir(webgpuTarget, { recursive: true });
+  for (const name of ['webgpuMan', 'GPUStruct', 'ComputeRuntime', 'ComputeFunctionCompiler', 'WGSLPrograms', 'GPUKernel', 'GPUHelpers', 'MathKernelCompiler', 'WGSLSource']) {
+    const code = await fs.readFile(path.join(webgpuRoot, `${name}.ts`), 'utf8');
+    const js = await esbuild.transform(code, { loader: 'ts', format: 'esm', target: 'es2020' });
+    await fs.writeFile(path.join(webgpuTarget, `${name}.js`), js.code);
+  }
+  await fs.copyFile(path.join(webgpuRoot, 'README.md'), path.join(webgpuTarget, 'README.md'));
+  const htmlRoot = path.join(source, 'Code', 'HTML');
+  const htmlTarget = path.join(output, 'lib', 'Code', 'HTML');
+  await fs.mkdir(htmlTarget, { recursive: true });
+  const htmlJS = await esbuild.transform(await fs.readFile(path.join(htmlRoot, 'HtmlControls.ts'), 'utf8'), { loader: 'ts', format: 'esm', target: 'es2020' });
+  await fs.writeFile(path.join(htmlTarget, 'HtmlControls.js'), htmlJS.code);
+  await fs.copyFile(path.join(htmlRoot, 'README.md'), path.join(htmlTarget, 'README.md'));
+  for (const name of ['cli.cjs', 'runner.cjs', 'registry-loader.cjs', 'watch.cjs', 'initializer.cjs', 'tutorial.cjs', 'prefab-tools.cjs', 'prefab-worker.cjs', 'hierarchy.cjs', 'README.md', 'EXTENSION_SYNTAX_PENDING.md']) {
     await fs.copyFile(path.join(__dirname, name), path.join(output, name));
   }
   await fs.mkdir(path.join(output, 'lib'), { recursive: true });
   await fs.copyFile(path.join(__dirname, 'lib', 'server.js'), path.join(output, 'lib', 'server.js'));
+  await fs.copyFile(path.join(__dirname, 'lib', 'html.js'), path.join(output, 'lib', 'html.js'));
   await fs.copyFile(path.join(__dirname, 'lib', 'backups.js'), path.join(output, 'lib', 'backups.js'));
   await fs.copyFile(path.join(__dirname, 'lib', 'elevation.js'), path.join(output, 'lib', 'elevation.js'));
   await fs.mkdir(path.join(output, 'lib', 'DNTI_Templates', '00_Canvas_Snippet_Creator'), { recursive: true });
@@ -108,6 +134,7 @@ async function main() {
     path.join(output, 'lib', 'DNTI_Templates', 'LinearAlgebra', '2DLinear.js'));
   await fs.cp(path.join(__dirname, 'templates'), path.join(output, 'templates'), { recursive: true });
   await fs.cp(path.join(__dirname, 'tutorials'), path.join(output, 'tutorials'), { recursive: true });
+  await require('./build-prefab-examples.cjs').buildPrefabExamples(output);
   const commonImports = await fs.readFile(path.join(root, 'src', 'parser_snippets', 'shared', 'commonImports.snippet.ts'), 'utf8');
   for (const [name, extras] of Object.entries({
     simple: '',
@@ -124,9 +151,9 @@ async function main() {
     description: 'Shader DSL parser and browser bundle generator',
     main: 'runner.cjs',
     bin: { dnti_shaderdsl: './cli.cjs' },
-    files: ['cli.cjs', 'runner.cjs', 'registry-loader.cjs', 'watch.cjs', 'initializer.cjs', 'tutorial.cjs', 'parser.cjs', 'lib', 'templates', 'tutorials', 'README.md', 'EXTENSION_SYNTAX_PENDING.md'],
+    files: ['cli.cjs', 'runner.cjs', 'registry-loader.cjs', 'watch.cjs', 'initializer.cjs', 'tutorial.cjs', 'parser.cjs', 'prefabs.cjs', 'prefab-tools.cjs', 'prefab-worker.cjs', 'hierarchy.cjs', 'lib', 'templates', 'tutorials', 'README.md', 'EXTENSION_SYNTAX_PENDING.md'],
     engines: { node: '>=20' },
-    dependencies: { esbuild: require('esbuild/package.json').version },
+    dependencies: { esbuild: require('esbuild/package.json').version, '@webgpu/types': require('@webgpu/types/package.json').version, typescript: require('typescript/package.json').version, parse5: '7.3.0' },
   };
   await fs.writeFile(path.join(output, 'package.json'), JSON.stringify(packageJson, null, 2) + '\n');
   console.log(`Package ready: ${output}`);
